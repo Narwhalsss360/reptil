@@ -11,7 +11,7 @@ from npycli import (
 from pathlib import Path
 from npycli.kwarg_aliasing import alias_kwargs
 from npycli.parameters import BypassParse
-from .config import CONFIG_PATH, TAB_STRING, ReptilConfig, current_config
+from .config import CONFIG_PATH, TAB_STRING, ReptilConfig, current_config, commit
 from .help_cmd import make_help_cmd
 from .handlers import retvals_handler, errors_handler
 from .cli_coalesce import make_cli_coalesce_command
@@ -68,9 +68,8 @@ def make_config(
         if CONFIG_PATH.exists():
             if not bool_parser(input("Are you sure you want to overwrite the current configuration (y/n)? ")):
                 raise CancelledError()
-        with open(CONFIG_PATH, "w") as file:
-            file.write(ReptilConfig().to_json())
-            return None
+        commit(ReptilConfig())
+        return None
 
     return ReptilConfig().to_json()
 
