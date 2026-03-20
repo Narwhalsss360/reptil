@@ -1,0 +1,45 @@
+from __future__ import annotations
+from pathlib import Path
+from dataclasses import asdict, dataclass, field
+from json import loads, dumps
+
+
+TAB_STRING: str = " " * 4
+
+CONFIG_PATH: Path = Path.home() / ".reptil.json"
+
+
+@dataclass
+class ReptilConfig:
+    ignorer_sources: list[str] = field(default_factory=lambda: [])
+
+    @staticmethod
+    def from_json(json_str: str) -> ReptilConfig:
+        if not isinstance(loaded := loads(json_str), dict):
+            raise NotImplementedError()
+        return ReptilConfig(**loaded)
+
+    def to_json(self) -> str:
+        return dumps(asdict(self), indent=2)
+
+
+__config__: ReptilConfig | None = None
+
+
+def current_config() -> ReptilConfig:
+    global __config__
+    if __config__ is None:
+        if not CONFIG_PATH.is_file():
+            raise FileNotFoundError(f"Configuration file @ {CONFIG_PATH} not found")
+        with open(CONFIG_PATH, "r") as config_file:
+            __config__ = ReptilConfig.from_json(config_file.read())
+
+    return __config__
+
+
+def commit(config: ReptilConfig) -> None:
+    global __config__
+    with open(CONFIG_PATH, "w") as config_file:
+        config_file.write(config.to_json())
+    __config__ = config
+
