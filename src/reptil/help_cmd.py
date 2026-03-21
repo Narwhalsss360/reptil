@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 def get_properties(obj: Any) -> dict[str, Any]:
     properties: dict[str, Any] = {}
-    for name, member in getmembers(type(obj)):
+    for name, member in getmembers(obj.__class__):
         if not isinstance(member, property):
             continue
         try:

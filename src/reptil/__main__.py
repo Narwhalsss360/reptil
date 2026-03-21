@@ -9,7 +9,6 @@ from npycli import (
     Description
 )
 from pathlib import Path
-from npycli.kwarg_aliasing import alias_kwargs
 from npycli.parameters import BypassParse
 from .config import CONFIG_PATH, TAB_STRING, ReptilConfig, current_config, commit
 from .help_cmd import make_help_cmd
@@ -21,13 +20,13 @@ from .ignorer import ignorer_cli
 
 if argv:
     if Path(argv[0]).name.endswith(".py"):
-        NAME = "reptil"
+        title = "reptil"
     else:
-        NAME = Path(argv[0]).name
+        title = Path(argv[0]).name
 else:
-    NAME = "reptil"
+    title = "reptil"
 
-main_cli: CLI = CLI(NAME, parsers=parsers)
+main_cli: CLI = CLI(title, parsers=parsers)
 sub_clis: tuple[CLI, ...] = ignorer_cli,
 description: str = (
     f"{main_cli.title} CLI.\n"
@@ -60,7 +59,6 @@ def errors(command: Command, exception: Exception) -> Any:
 
 
 @main_cli.cmd("make-config", help="Make the default configuration and output to stdout (default) or to file")
-@alias_kwargs({"write_file": ("write-file",)})
 def make_config(
     write_file: Annotated[bool, Description("Write to file instead of srdout"), Alias("write-file", private=True)] = False
 ) -> str | None:

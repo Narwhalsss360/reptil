@@ -1,8 +1,8 @@
 from __future__ import annotations
 from pathlib import Path
 from dataclasses import asdict, dataclass, field
-from json import loads, dumps
-from .errors import UserError
+from json import loads, dumps, JSONDecodeError
+from .errors import UserError, ConfigurationError
 
 
 TAB_STRING: str = " " * 4
@@ -18,7 +18,10 @@ class ReptilConfig:
     def from_json(json_str: str) -> ReptilConfig:
         if not isinstance(loaded := loads(json_str), dict):
             raise NotImplementedError()
-        return ReptilConfig(**loaded)
+        try:
+            return ReptilConfig(**loaded) # pyright: ignore[reportUnknownArgumentType]
+        except JSONDecodeError as err:
+            raise ConfigurationError(*err.args) from err
 
     def to_json(self) -> str:
         return dumps(asdict(self), indent=2)

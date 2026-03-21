@@ -1,7 +1,7 @@
 from typing import Callable, Any
 
 from npycli import ParsingError
-from npycli.cli import CommandParameterType
+from npycli.parameters import CommandParameterType
 
 
 TRUTHY: tuple[str, ...] = "y", "yes", "t", "true", "on", "enable", "enabled", "1", "continue"

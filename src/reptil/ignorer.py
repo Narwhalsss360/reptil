@@ -1,5 +1,5 @@
 from pathlib import Path
-from sys import exception, stderr
+from sys import stderr
 from typing import Annotated, Callable, Coroutine, Optional, Any
 from urllib.parse import urlparse, ParseResult, urlunparse
 from enum import StrEnum
@@ -7,10 +7,9 @@ from asyncio import Task, create_task, wait, FIRST_COMPLETED
 import aiofiles
 from aiohttp import ClientSession
 from npycli import CLI, Alias, AnnotationPreview, CommandArgumentError, DefaultPreview, Description, ParseHooks
-from npycli.kwarg_aliasing import alias_kwargs
 from npycli.parsing import create_enum_parser
-from reptil.config import TAB_STRING, ReptilConfig, commit, current_config
-from reptil.parse_hooks import constrain_number_hook
+from .config import TAB_STRING, ReptilConfig, commit, current_config
+from .parse_hooks import constrain_number_hook
 from .errors import ConfigurationError, UserError
 from .help_cmd import make_help_cmd
 from .cli_coalesce import make_cli_coalesce_command
@@ -157,9 +156,6 @@ def domain_of(source: str) -> SchemeDomain:
     "source",
     help="Ignorer URI sources. Specify a string to add a source, or int to show source with specified priority. Must use {} where ignore template names should get placed"
 )
-@alias_kwargs({
-    "source_spec": ("source-spec",),
-})
 def source_cmd(
     source_spec: OptionalSourceSpecAnnotated = None,
     domains: Annotated[bool, Description("Show domain(s)")] = False
@@ -186,9 +182,6 @@ def source_cmd(
 
 
 @ignorer_cli.cmd("source-priority", help="Set the priority of a source")
-@alias_kwargs({
-    "source_spec": ("source-spec",),
-})
 def source_priorty_cmd(
     source_spec: SourceSpecAnnotated,
     priority: SourcePiorityAnnotated
@@ -212,9 +205,6 @@ def source_priorty_cmd(
 
 
 @ignorer_cli.cmd("rm-source", help="Remove a specified source")
-@alias_kwargs({
-    "source_spec": ("source-spec",),
-})
 def rm_source_cmd(source_spec: SourceSpecAnnotated) -> None:
     config: ReptilConfig = current_config()
     source: str = get_source(config, source_spec, False)
