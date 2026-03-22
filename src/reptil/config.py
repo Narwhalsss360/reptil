@@ -19,7 +19,7 @@ class ReptilConfig:
         if not isinstance(loaded := loads(json_str), dict):
             raise NotImplementedError()
         try:
-            return ReptilConfig(**loaded) # pyright: ignore[reportUnknownArgumentType]
+            return ReptilConfig(**loaded)  # pyright: ignore[reportUnknownArgumentType]
         except JSONDecodeError as err:
             raise ConfigurationError(*err.args) from err
 

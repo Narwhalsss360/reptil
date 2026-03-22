@@ -1,3 +1,3 @@
 from reptil import reptil
 
-reptil("""help""")
+reptil("""ignorer template VisualStudio.gitignore --domain Internet""")

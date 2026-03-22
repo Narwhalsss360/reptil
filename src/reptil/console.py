@@ -1,0 +1,105 @@
+from typing import TextIO, Any
+from sys import stdout, stderr
+from io import StringIO
+from os import get_terminal_size
+from npycli.ansi import strip_ansi, CURSOR_UP, INSERT_NEW_LINE
+
+
+class InPlacePrint:
+    def __init__(self, file: TextIO) -> None:
+        self.last_lines: list[str] | None = None
+        self._file: TextIO = file
+
+    @staticmethod
+    def wrap(string: str, columns: int) -> list[str]:
+        lines: list[str] = string.split("\n")
+        for i in range(len(lines)):
+            if len(strip_ansi(lines[i])) > columns:
+                this, next = lines[i][:columns], lines[i][columns:]
+                lines[i] = this
+                lines.insert(i + 1, next)
+        return lines
+
+    @staticmethod
+    def pad(lines: list[str], padding: list[int]) -> list[str]:
+        if len(lines) != len(padding):
+            raise ValueError("'lines' and 'padding' must be the same size.")
+        return [line.ljust(pad) for line, pad in zip(lines, padding)]
+
+    def print(self, *values: Any, sep: str = " ", end: str = "\n") -> bool:
+        buffer: StringIO = StringIO()
+        print(*values, sep=sep, end=end, file=buffer, flush=True)
+        terminal_size = get_terminal_size(self._file.fileno())
+        lines: list[str] = InPlacePrint.wrap(buffer.getvalue(), terminal_size.columns)
+        with_clearing: list[str] = lines.copy()
+
+        if self.last_lines is not None:
+            if len(self.last_lines) > len(lines):
+                clearing_line: str = " " * terminal_size.columns
+                with_clearing.extend(clearing_line for _ in range(len(self.last_lines) - len(lines)))
+
+            padding: list[int] = [len(last_line) for last_line in self.last_lines]
+            if len(padding) < len(with_clearing):
+                padding.extend(0 for _ in range(len(lines) - len(padding)))
+            with_clearing = InPlacePrint.pad(with_clearing, padding)
+
+        self.last_lines = lines
+        print("\n".join(with_clearing), file=self._file)
+        if len(with_clearing) >= terminal_size.lines:
+            self.last_lines = None
+            if len(with_clearing) > len(lines):
+                CURSOR_UP(len(with_clearing) - len(lines), file=self._file)
+            return False
+
+        CURSOR_UP(len(with_clearing), file=self._file)
+        return True
+
+    def print_above(self, *values: Any, sep: str = " ", end: str = "") -> None:
+        buffer: StringIO = StringIO()
+        print(*values, sep=sep, end=end, file=buffer, flush=True)
+        terminal_size = get_terminal_size(self._file.fileno())
+        lines: list[str] = InPlacePrint.wrap(buffer.getvalue(), terminal_size.columns)
+
+        if not self.last_lines:
+            print("\n".join(lines), file=self._file)
+            return
+
+        INSERT_NEW_LINE(repeat=len(lines), file=self._file)
+        print("\n".join(lines), file=self._file)
+
+    def clear(self) -> bool:
+        if self.last_lines is None:
+            return True
+        terminal_size = get_terminal_size(self._file.fileno())
+        if len(self.last_lines) >= terminal_size.lines:
+            self.last_lines = None
+            return False
+
+        clearing_line: str = " " * terminal_size.columns
+        print("\n".join([clearing_line for _ in range(len(self.last_lines))]), file=self._file)
+        CURSOR_UP(len(self.last_lines), file=self._file)
+        return True
+
+    def done(self) -> bool:
+        if self.last_lines is None:
+            return True
+        terminal_size = get_terminal_size(self._file.fileno())
+        if len(self.last_lines) >= terminal_size.lines:
+            self.last_lines = None
+            return False
+
+        print("\n" * len(self.last_lines), end="", file=self._file)
+        return True
+
+    def __call__(self, *values: Any, sep: str = " ", end: str = "\n") -> bool:
+        return self.print(*values, sep=sep, end=end)
+
+
+def status_tty() -> TextIO | None:
+    if stdout.isatty():
+        return stdout
+
+    if stderr.isatty():
+        return stderr
+
+    return None

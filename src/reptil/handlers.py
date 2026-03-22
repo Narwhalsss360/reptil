@@ -2,6 +2,7 @@ from typing import Any
 from sys import stderr
 from asyncio import run
 from inspect import iscoroutine
+from traceback import format_exception
 
 from npycli.errors import causes
 from reptil.config import TAB_STRING
@@ -40,6 +41,14 @@ def errors_handler(cli: CLI, command: Command, exception: Exception) -> Any:
             print(help_cmd())
         code = 0
         return code
+
+    if DEBUG:
+        for i, cause in enumerate(causes(exception, True)):
+            if i == 0:
+                print("\n".join(format_exception(exception)), file=stderr)
+                continue
+            print("\n".join([f"  {line}" for line in format_exception(exception)]))
+        print("\n")
 
     causes_strings: list[str] = []
     for i, cause in enumerate(causes(exception, True)):

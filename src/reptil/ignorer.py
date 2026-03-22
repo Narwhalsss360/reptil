@@ -1,13 +1,16 @@
+from io import StringIO
 from pathlib import Path
 from sys import stderr
-from typing import Annotated, Callable, Coroutine, Optional, Any
+from typing import Annotated, Callable, Coroutine, Optional, Any, TextIO
 from urllib.parse import urlparse, ParseResult, urlunparse
 from enum import StrEnum
 from asyncio import Task, create_task, wait, FIRST_COMPLETED
 import aiofiles
 from aiohttp import ClientSession
 from npycli import CLI, Alias, AnnotationPreview, CommandArgumentError, DefaultPreview, Description, ParseHooks
+from npycli.ansi import FOREGROUND_GREEN, SCR_RESET, SELECT_CHARACTER_RENDITION, SET_BLINKING_MODE, ANSIControl
 from npycli.parsing import create_enum_parser
+from .console import InPlacePrint, status_tty
 from .config import TAB_STRING, ReptilConfig, commit, current_config
 from .parse_hooks import constrain_number_hook
 from .errors import ConfigurationError, UserError
@@ -112,6 +115,7 @@ async def http_handler(url: ParseResult) -> str:
     async with http_client_session.get(urlunparse(url), raise_for_status=True) as response:
         if not response.content_type.startswith("text/plain"):
             raise InvalidContentType(f"Content-Type for {urlunparse(url)} was not text/plain")
+
         return await response.text()
 
 
@@ -232,11 +236,14 @@ def source_formats_with(
     if not source_formats:
         raise ConfigurationError("No configured sourcess.")
 
-    for i in range(len(source_formats)):
+    i = 0
+    while i < len(source_formats):
         if err := source_error(source_formats[i]):
             raise err
         if scheme_handlers[urlparse(source_formats[i]).scheme][0] not in domains:
             source_formats.pop(i)
+        else:
+            i += 1
 
     return source_formats
 
@@ -279,6 +286,23 @@ async def template(
 
     first_source_parsed: ParseResult = urlparse(source_formats[0])
     templates_indicies_tasks: list[tuple[str, int, Task[str]]] = []
+
+    error_strings: list[str] = []
+    in_place_print: InPlacePrint | None = None
+    if status_file := status_tty():
+        in_place_print: InPlacePrint | None = InPlacePrint(status_file)
+
+    def current_status() -> str:
+        fetching_scr: ANSIControl = SELECT_CHARACTER_RENDITION.with_args(SET_BLINKING_MODE)
+        scr_reset: ANSIControl = SELECT_CHARACTER_RENDITION.with_args(SCR_RESET)
+        return "\n".join([
+            *error_strings,
+            *[
+                f"{template}: {(f"Received from {index + 1}!" if task.done() else f"{fetching_scr}Fetching from {index + 1}...{scr_reset}")}"
+                for template, index, task in templates_indicies_tasks
+            ]
+        ])
+
     for template in templates:
         as_url: ParseResult = urlparse(template)
         if as_url.scheme:
@@ -292,6 +316,9 @@ async def template(
             0,
             create_task(scheme_handlers[first_source_parsed.scheme][1](urlparse(source_formats[0].format(template))))
         ))
+
+    if in_place_print:
+        in_place_print(current_status())
 
     has_incomplete: bool = True
     while has_incomplete:
@@ -308,6 +335,7 @@ async def template(
                 if format_index == len(source_formats):
                     raise TemplateNotFoundError(f"Could not resolve template name: {template}.")
                 if not isinstance(task.exception(), TemplateNotFoundError):
+                    buffer: StringIO = StringIO()
                     print(
                         ERROR_FATAL_RENDITION,
                         task.exception().__class__.__name__,
@@ -316,15 +344,25 @@ async def template(
                         ": ",
                         task.exception(),
                         sep="",
-                        file=stderr
+                        file=buffer
                     )
-                print(f"Resolving {template} now from source {format_index + 1}...", file=stderr)
+                    error_strings.append(buffer.getvalue())
                 source_format: str = source_formats[format_index]
                 templates_indicies_tasks[i] = (
                     template,
                     format_index,
                     create_task(scheme_handlers[urlparse(source_format).scheme][1](urlparse(source_format.format(template))))
                 )
+                if in_place_print:
+                    in_place_print(current_status())
                 continue
+
+    if in_place_print:
+        in_place_print.done()
+
+    print("\n".join([
+        f"{template}: {SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_GREEN)}Received from source {index + 1}.{RESET_RENDITION}"
+        for template, index, _ in templates_indicies_tasks
+    ]), file=(in_place_print._file if in_place_print else stderr))
 
     print(separator.join(task.result() for _, _, task in templates_indicies_tasks))
