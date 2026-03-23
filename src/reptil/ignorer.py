@@ -403,7 +403,7 @@ async def template(
     else:
         file: TextIO = in_place_print._file if in_place_print else stderr
         received_scr: ANSIControl | str = SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_GREEN) if file.isatty() else ""
-        scr_reset = SELECT_CHARACTER_RENDITION.with_args(SCR_RESET)
+        scr_reset = SELECT_CHARACTER_RENDITION.with_args(SCR_RESET) if file.isatty() else ""
         print("\n".join([
             f"{template}: {received_scr}Received from source {index + 1}!{scr_reset}"
             for template, index, _ in templates_indicies_tasks
