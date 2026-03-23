@@ -6,7 +6,7 @@ from traceback import format_exception
 
 from npycli.errors import causes
 from reptil.config import TAB_STRING
-from .dbg import DEBUG
+from .dbg import debugging_mode
 from npycli import CLI, Command, CommandArgumentError, CommandParameter, EmptyEntriesError
 from npycli.ansi import SELECT_CHARACTER_RENDITION, FOREGROUND_RED, SCR_RESET, SET_BLINKING_MODE, SET_BOLD_MODE, ANSIControl
 
@@ -17,7 +17,7 @@ RESET_RENDITION: ANSIControl = SELECT_CHARACTER_RENDITION.with_args(SCR_RESET)
 
 def retvals_handler(cli: CLI, command: Command, retval: Any) -> Any:
     if iscoroutine(retval):
-        retval = run(retval, debug=DEBUG)
+        retval = run(retval, debug=debugging_mode())
     return retval
 
 
@@ -42,7 +42,7 @@ def errors_handler(cli: CLI, command: Command, exception: Exception) -> Any:
         code = 0
         return code
 
-    if DEBUG:
+    if debugging_mode():
         for i, cause in enumerate(causes(exception, True)):
             if i == 0:
                 print("\n".join(format_exception(exception)), file=stderr)

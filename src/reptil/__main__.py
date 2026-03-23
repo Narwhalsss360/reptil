@@ -10,6 +10,8 @@ from npycli import (
 )
 from pathlib import Path
 from npycli.parameters import BypassParse
+
+from reptil.dbg import set_debug
 from .config import CONFIG_PATH, TAB_STRING, ReptilConfig, current_config, commit
 from .help_cmd import make_help_cmd
 from .handlers import retvals_handler, errors_handler
@@ -83,6 +85,10 @@ def echo(*entries: BypassParse) -> str:
 
 
 def main(args: list[str]) -> int:
+    if "!DEBUG" in args:
+        args.remove("!DEBUG")
+        set_debug()
+
     try:
         retval: Any = main_cli.exec(args)
     except CLIError as err:

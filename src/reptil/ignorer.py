@@ -6,7 +6,7 @@ from urllib.parse import urlparse, ParseResult, urlunparse
 from enum import StrEnum
 from asyncio import Task, create_task, wait, FIRST_COMPLETED
 import aiofiles
-from aiohttp import ClientSession
+from aiohttp import ClientResponseError, ClientSession
 from npycli import CLI, Alias, AnnotationPreview, CommandArgumentError, DefaultPreview, Description, ParseHooks
 from npycli.ansi import FOREGROUND_GREEN, SCR_RESET, SELECT_CHARACTER_RENDITION, SET_BLINKING_MODE, ANSIControl
 from npycli.parsing import create_enum_parser
@@ -112,11 +112,16 @@ async def http_handler(url: ParseResult) -> str:
     if http_client_session is None:
         http_client_session = ClientSession()
 
-    async with http_client_session.get(urlunparse(url), raise_for_status=True) as response:
-        if not response.content_type.startswith("text/plain"):
-            raise InvalidContentType(f"Content-Type for {urlunparse(url)} was not text/plain")
+    try:
+        async with http_client_session.get(urlunparse(url), raise_for_status=True) as response:
+            if not response.content_type.startswith("text/plain"):
+                raise InvalidContentType(f"Content-Type for {urlunparse(url)} was not text/plain")
 
-        return await response.text()
+            return await response.text()
+    except ClientResponseError as err:
+        if err.status != 404:
+            raise
+        raise TemplateNotFoundError(*err.args) from err
 
 
 scheme_handlers: dict[str, SchemeHandler] = {
@@ -234,7 +239,7 @@ def source_formats_with(
         ]
 
     if not source_formats:
-        raise ConfigurationError("No configured sourcess.")
+        raise ConfigurationError("No configured sources.")
 
     i = 0
     while i < len(source_formats):
@@ -292,13 +297,22 @@ async def template(
     if status_file := status_tty():
         in_place_print: InPlacePrint | None = InPlacePrint(status_file)
 
-    def current_status() -> str:
+    final_error_file: TextIO = in_place_print._file if in_place_print else stderr
+    print(f"Sources\n{'\n'.join(f"{i + 1}:{source}" for i, source in enumerate(source_formats))}", file=status_file or final_error_file)
+
+    scr_reset: ANSIControl | str
+    def current_status(with_errors: bool = True) -> str:
+        received_scr: ANSIControl | str = SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_GREEN)
         fetching_scr: ANSIControl = SELECT_CHARACTER_RENDITION.with_args(SET_BLINKING_MODE)
         scr_reset: ANSIControl = SELECT_CHARACTER_RENDITION.with_args(SCR_RESET)
         return "\n".join([
-            *error_strings,
+            *(error_strings if with_errors else []),
             *[
-                f"{template}: {(f"Received from {index + 1}!" if task.done() else f"{fetching_scr}Fetching from {index + 1}...{scr_reset}")}"
+                f"{template}: {(
+                    f"{received_scr}Received from {index + 1}!{scr_reset}"
+                    if task.done() else
+                    f"{fetching_scr}Fetching from {index + 1}...{scr_reset}"
+                )}"
                 for template, index, task in templates_indicies_tasks
             ]
         ])
@@ -333,20 +347,28 @@ async def template(
                 has_incomplete = True
                 format_index += 1
                 if format_index == len(source_formats):
+                    if in_place_print:
+                        in_place_print.done()
+                    else:
+                        print("\n".join(error_strings), file=final_error_file)
                     raise TemplateNotFoundError(f"Could not resolve template name: {template}.")
+
                 if not isinstance(task.exception(), TemplateNotFoundError):
                     buffer: StringIO = StringIO()
+                    error_scr: ANSIControl | str = ERROR_FATAL_RENDITION if final_error_file.isatty() else ""
+                    scr_reset: ANSIControl | str = RESET_RENDITION if final_error_file.isatty() else ""
                     print(
-                        ERROR_FATAL_RENDITION,
+                        error_scr,
                         task.exception().__class__.__name__,
                         f" from source {format_index} for template '{template}': ",
-                        RESET_RENDITION,
+                        scr_reset,
                         ": ",
                         task.exception(),
                         sep="",
                         file=buffer
                     )
                     error_strings.append(buffer.getvalue())
+
                 source_format: str = source_formats[format_index]
                 templates_indicies_tasks[i] = (
                     template,
@@ -358,11 +380,16 @@ async def template(
                 continue
 
     if in_place_print:
+        in_place_print(current_status(False))
         in_place_print.done()
+    else:
+        file: TextIO = in_place_print._file if in_place_print else stderr
+        received_scr: ANSIControl | str = SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_GREEN) if file.isatty() else ""
+        scr_reset = SELECT_CHARACTER_RENDITION.with_args(SCR_RESET)
+        print("\n".join([
+            f"{template}: {received_scr}Received from source {index + 1}!{scr_reset}"
+            for template, index, _ in templates_indicies_tasks
+        ]), file=file)
 
-    print("\n".join([
-        f"{template}: {SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_GREEN)}Received from source {index + 1}.{RESET_RENDITION}"
-        for template, index, _ in templates_indicies_tasks
-    ]), file=(in_place_print._file if in_place_print else stderr))
-
+    print("\n".join(error_strings), file=final_error_file)
     print(separator.join(task.result() for _, _, task in templates_indicies_tasks))

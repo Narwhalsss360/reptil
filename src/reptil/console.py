@@ -24,7 +24,14 @@ class InPlacePrint:
     def pad(lines: list[str], padding: list[int]) -> list[str]:
         if len(lines) != len(padding):
             raise ValueError("'lines' and 'padding' must be the same size.")
-        return [line.ljust(pad) for line, pad in zip(lines, padding)]
+
+        padded: list[str] = lines.copy()
+        for i, (padded_line, pad) in enumerate(zip(padded, padding)):
+            stripped_len: int = len(strip_ansi(padded_line))
+            if stripped_len < pad:
+                padded[i] = f"{padded[i]}{' ' * (pad - stripped_len)}"
+
+        return padded
 
     def print(self, *values: Any, sep: str = " ", end: str = "\n") -> bool:
         buffer: StringIO = StringIO()
@@ -38,7 +45,7 @@ class InPlacePrint:
                 clearing_line: str = " " * terminal_size.columns
                 with_clearing.extend(clearing_line for _ in range(len(self.last_lines) - len(lines)))
 
-            padding: list[int] = [len(last_line) for last_line in self.last_lines]
+            padding: list[int] = [len(strip_ansi(last_line)) for last_line in self.last_lines]
             if len(padding) < len(with_clearing):
                 padding.extend(0 for _ in range(len(lines) - len(padding)))
             with_clearing = InPlacePrint.pad(with_clearing, padding)
