@@ -1,18 +1,14 @@
+# makepkg temporary
+*.pkg.tar*
+*.tar*
+*.log
+*.build
+*.install
+*.files
+*.manifest
+pkg/
 
-=== start Global/VisualStudioCode.gitignore ===
-.vscode/*
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-!.vscode/extensions.json
-!.vscode/*.code-snippets
-!*.code-workspace
-
-# Built Visual Studio Code Extensions
-*.vsix
-=== end Global/VisualStudioCode.gitignore ===
-
-=== start Python.gitignore ===
+# > Python.gitignore
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -229,4 +225,40 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
-=== end Python.gitignore ===
+# < Python.gitignore
+
+# > VisualStudioCode.gitignore
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+!.vscode/*.code-snippets
+!*.code-workspace
+
+# Built Visual Studio Code Extensions
+*.vsix
+# < VisualStudioCode.gitignore
+
+# > Vim.gitignore
+# Swap
+[._]*.s[a-v][a-z]
+# comment out the next line if you don't need vector files
+!*.svg
+[._]*.sw[a-p]
+[._]s[a-rt-v][a-z]
+[._]ss[a-gi-z]
+[._]sw[a-p]
+
+# Session
+Session.vim
+Sessionx.vim
+
+# Temporary
+.netrwhist
+*~
+# Auto-generated tag files
+tags
+# Persistent undo
+[._]*.un~
+# < Vim.gitignore

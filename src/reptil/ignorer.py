@@ -270,12 +270,31 @@ async def template(
     separator: Annotated[
         str,
         Description("The separator between templates")
-    ] = "\n\n"
+    ] = "\n",
+    header: Annotated[
+        str,
+        Description("The header for the template. Use {} for the template name")
+    ] = "# > {}",
+    footer: Annotated[
+        str,
+        Description("The footer for the template. Use {} for the template name")
+    ] = "# < {}"
 ) -> None:
     domain = domain or [d for d in SchemeDomain]
 
+    if header.count("{}") != 1:
+        raise CommandArgumentError("'header' must contain one '{}' for the template name")
+    if not all(line.startswith("#") for line in header.splitlines()):
+        raise CommandArgumentError("'header' lines must start with '#' since they should be comments.")
+
+    if footer.count("{}") != 1:
+        raise CommandArgumentError("'footer' must contain one '{}' for the template name")
+    if not all(line.startswith("#") for line in footer.splitlines()):
+        raise CommandArgumentError("'footer' lines must start with '#' since they should be comments.")
+
     if not templates:
         raise CommandArgumentError("Must enter at least one template")
+
     for template in templates:
         if not template:
             raise CommandArgumentError("Must not have empty template name")
@@ -291,16 +310,15 @@ async def template(
 
     first_source_parsed: ParseResult = urlparse(source_formats[0])
     templates_indicies_tasks: list[tuple[str, int, Task[str]]] = []
-
+    scr_reset: ANSIControl | str
     error_strings: list[str] = []
     in_place_print: InPlacePrint | None = None
     if status_file := status_tty():
         in_place_print: InPlacePrint | None = InPlacePrint(status_file)
 
     final_error_file: TextIO = in_place_print._file if in_place_print else stderr
-    print(f"Sources\n{'\n'.join(f"{i + 1}:{source}" for i, source in enumerate(source_formats))}", file=status_file or final_error_file)
+    print(f"Using sources:\n{'\n'.join(f"{i + 1}:{source}" for i, source in enumerate(source_formats))}", file=status_file or final_error_file)
 
-    scr_reset: ANSIControl | str
     def current_status(with_errors: bool = True) -> str:
         received_scr: ANSIControl | str = SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_GREEN)
         fetching_scr: ANSIControl = SELECT_CHARACTER_RENDITION.with_args(SET_BLINKING_MODE)
@@ -332,7 +350,7 @@ async def template(
         ))
 
     if in_place_print:
-        in_place_print(current_status())
+        in_place_print(current_status(), end="")
 
     has_incomplete: bool = True
     while has_incomplete:
@@ -376,11 +394,11 @@ async def template(
                     create_task(scheme_handlers[urlparse(source_format).scheme][1](urlparse(source_format.format(template))))
                 )
                 if in_place_print:
-                    in_place_print(current_status())
+                    in_place_print(current_status(), end="")
                 continue
 
     if in_place_print:
-        in_place_print(current_status(False))
+        in_place_print(current_status(False), end="")
         in_place_print.done()
     else:
         file: TextIO = in_place_print._file if in_place_print else stderr
@@ -391,5 +409,11 @@ async def template(
             for template, index, _ in templates_indicies_tasks
         ]), file=file)
 
-    print("\n".join(error_strings), file=final_error_file)
-    print(separator.join(task.result() for _, _, task in templates_indicies_tasks))
+    if error_strings:
+        print("\n".join(error_strings), file=final_error_file)
+
+    built: str = separator.join(
+        f"{(f'{header.format(template)}\n' if header else '')}{task.result()}{(f'{footer.format(template)}\n' if footer else '')}"
+        for template, _, task in templates_indicies_tasks
+    )
+    print(built, end=("" if built.endswith('\n') else '\n'), flush=True)
