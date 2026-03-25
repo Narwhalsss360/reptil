@@ -17,7 +17,7 @@ from .help_cmd import make_help_cmd
 from .handlers import retvals_handler, errors_handler
 from .cli_coalesce import make_cli_coalesce_command
 from .parsers import bool_parser, parsers
-from .ignorer import ignorer_cli
+from .ignore import ignore_cli
 
 
 if argv:
@@ -29,7 +29,7 @@ else:
     title = "reptil"
 
 main_cli: CLI = CLI(title, parsers=parsers)
-sub_clis: tuple[CLI, ...] = ignorer_cli,
+sub_clis: tuple[CLI, ...] = ignore_cli,
 description: str = (
     f"{main_cli.title} CLI.\n"
     f"Configuration: {CONFIG_PATH}\n"

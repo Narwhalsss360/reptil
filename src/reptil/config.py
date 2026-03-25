@@ -12,7 +12,7 @@ CONFIG_PATH: Path = Path.home() / ".reptil" / "config.json"
 
 @dataclass
 class ReptilConfig:
-    ignorer_sources: list[str] = field(default_factory=lambda: [])
+    ignore_sources: list[str] = field(default_factory=lambda: [])
 
     @staticmethod
     def from_json(json_str: str) -> ReptilConfig:

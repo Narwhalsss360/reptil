@@ -23,14 +23,14 @@ from .handlers import ERROR_FATAL_RENDITION, RESET_RENDITION
 MAX_SOURCES: int = 2**32
 
 
-ignorer_cli: CLI = CLI("ignorer", parsers=parsers)
+ignore_cli: CLI = CLI("ignore", parsers=parsers)
 
 sub_clis: tuple[CLI, ...] = tuple()
 for sub_cli in sub_clis:
-    ignorer_cli.add_command(make_cli_coalesce_command(ignorer_cli, sub_cli))
+    ignore_cli.add_command(make_cli_coalesce_command(ignore_cli, sub_cli))
 
-description: str = f"{ignorer_cli.title} CLI." + (f" Sub-CLIS:\n{"\n".join([f"{TAB_STRING}{cli.title}" for cli in sub_clis])}" if sub_clis else "")
-ignorer_cli.add_command(make_help_cmd(ignorer_cli, description))
+description: str = f"{ignore_cli.title} CLI." + (f" Sub-CLIS:\n{"\n".join([f"{TAB_STRING}{cli.title}" for cli in sub_clis])}" if sub_clis else "")
+ignore_cli.add_command(make_help_cmd(ignore_cli, description))
 
 
 CONSTRAIN_PRIORITY_POST_HOOK: Callable[[int], Any] = constrain_number_hook((int,), 1, MAX_SOURCES, exception_message="Lowest priority is 1")
@@ -81,8 +81,8 @@ class SchemeDomain(StrEnum):
     Internet = "internet"
 
 
-ignorer_cli.parsers[SchemeDomain] = create_enum_parser(SchemeDomain)
-ignorer_cli.parsers[SourceSpec] = lambda s: int(s) if s.isdigit() else s
+ignore_cli.parsers[SchemeDomain] = create_enum_parser(SchemeDomain)
+ignore_cli.parsers[SourceSpec] = lambda s: int(s) if s.isdigit() else s
 
 type SchemeHandler = tuple[SchemeDomain, Callable[[ParseResult], Coroutine[Any, Any, str]]]
 
@@ -144,12 +144,12 @@ def source_error(source_str: str) -> InvalidSourceError | None:
 
 def get_source(config: ReptilConfig, source_spec: OptionalSourceSpecAnnotated, temporary: bool) -> str:
     if isinstance(source_spec, int):
-        if source_spec > len(config.ignorer_sources):
+        if source_spec > len(config.ignore_sources):
             raise UserError(f"SourceSpec by priority {source_spec} was out of range")
-        return config.ignorer_sources[source_spec - 1]
+        return config.ignore_sources[source_spec - 1]
     assert isinstance(source_spec, str)
 
-    if source_spec not in config.ignorer_sources and not temporary:
+    if source_spec not in config.ignore_sources and not temporary:
         raise UserError(f"SourceSpec {source_spec} does not exist")
 
     return source_spec
@@ -161,9 +161,9 @@ def domain_of(source: str) -> SchemeDomain:
     return scheme_handlers[urlparse(source).scheme][0]
 
 
-@ignorer_cli.cmd(
+@ignore_cli.cmd(
     "source",
-    help="Ignorer URI sources. Specify a string to add a source, or int to show source with specified priority. Must use {} where ignore template names should get placed"
+    help="ignore URI sources. Specify a string to add a source, or int to show source with specified priority. Must use {} where ignore template names should get placed"
 )
 def source_cmd(
     source_spec: OptionalSourceSpecAnnotated = None,
@@ -171,26 +171,26 @@ def source_cmd(
 ) -> str | None:
     config: ReptilConfig = current_config()
     if source_spec is None:
-        return "\n".join([f"{n}{(f"@{domain_of(src)}" if domains else "")}:{src}" for n, src in enumerate(config.ignorer_sources, 1)])
+        return "\n".join([f"{n}{(f"@{domain_of(src)}" if domains else "")}:{src}" for n, src in enumerate(config.ignore_sources, 1)])
 
     if isinstance(source_spec, int):
-        if source_spec > len(config.ignorer_sources):
+        if source_spec > len(config.ignore_sources):
             raise CommandArgumentError(f"Source with priority {source_spec} does not exist.")
-        return config.ignorer_sources[source_spec - 1]
+        return config.ignore_sources[source_spec - 1]
 
-    if source_spec in config.ignorer_sources:
+    if source_spec in config.ignore_sources:
         raise CommandArgumentError(f"The following source is already configured: {source_spec}")
 
     if err := source_error(source_spec):
         raise err from CommandArgumentError("Invalid source spec")
 
-    assert len(config.ignorer_sources) != MAX_SOURCES, f"Why do you need {MAX_SOURCES}?"
-    config.ignorer_sources.append(source_spec)
+    assert len(config.ignore_sources) != MAX_SOURCES, f"Why do you need {MAX_SOURCES}?"
+    config.ignore_sources.append(source_spec)
     commit(config)
     return domain_of(source_spec) if domains else None
 
 
-@ignorer_cli.cmd("source-priority", help="Set the priority of a source")
+@ignore_cli.cmd("source-priority", help="Set the priority of a source")
 def source_priorty_cmd(
     source_spec: SourceSpecAnnotated,
     priority: SourcePiorityAnnotated
@@ -200,24 +200,24 @@ def source_priorty_cmd(
     if isinstance(source_spec, int):
         source_index: int = source_spec - 1
     else:
-        source_index = config.ignorer_sources.index(source)
+        source_index = config.ignore_sources.index(source)
 
     if err := source_error(source):
         raise err from CommandArgumentError("Invalid source spec")
 
-    priority = min(priority, len(config.ignorer_sources))
-    config.ignorer_sources.pop(source_index)
-    config.ignorer_sources.insert(priority - 1, source)
+    priority = min(priority, len(config.ignore_sources))
+    config.ignore_sources.pop(source_index)
+    config.ignore_sources.insert(priority - 1, source)
 
     commit(config)
     return None
 
 
-@ignorer_cli.cmd("rm-source", help="Remove a specified source")
+@ignore_cli.cmd("rm-source", help="Remove a specified source")
 def rm_source_cmd(source_spec: SourceSpecAnnotated) -> None:
     config: ReptilConfig = current_config()
     source: str = get_source(config, source_spec, False)
-    config.ignorer_sources.remove(source)
+    config.ignore_sources.remove(source)
     commit(config)
 
 
@@ -235,7 +235,7 @@ def source_formats_with(
     else:
         source_formats: list[str] = [
             *[get_source(config, src, True) for src in sources or []],
-            *[get_source(config, src, False) for src in config.ignorer_sources]
+            *[get_source(config, src, False) for src in config.ignore_sources]
         ]
 
     if not source_formats:
@@ -253,7 +253,7 @@ def source_formats_with(
     return source_formats
 
 
-@ignorer_cli.cmd(help="Create templates")
+@ignore_cli.cmd(help="Create templates")
 async def template(
     *templates: str,
     source: Annotated[
