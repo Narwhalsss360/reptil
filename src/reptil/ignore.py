@@ -1,23 +1,18 @@
-from io import StringIO
-from pathlib import Path
-from sys import stderr
-from typing import Annotated, Callable, Coroutine, Optional, Any, TextIO
-from urllib.parse import urlparse, ParseResult, urlunparse
+from typing import Annotated, Callable, Optional, Any
+from urllib.parse import urlparse, ParseResult
 from enum import StrEnum
-from asyncio import Task, create_task, wait, FIRST_COMPLETED
-import aiofiles
-from aiohttp import ClientResponseError, ClientSession
 from npycli import CLI, Alias, AnnotationPreview, CommandArgumentError, DefaultPreview, Description, ParseHooks
-from npycli.ansi import FOREGROUND_GREEN, SCR_RESET, SELECT_CHARACTER_RENDITION, SET_BLINKING_MODE, ANSIControl
+from npycli.ansi import FOREGROUND_GREEN, FOREGROUND_RED, SCR_RESET, SELECT_CHARACTER_RENDITION, SET_BLINKING_MODE, SET_BOLD_MODE
 from npycli.parsing import create_enum_parser
-from .console import InPlacePrint, status_tty
+
+from .console import TaskStatusPrinter
 from .config import TAB_STRING, ReptilConfig, commit, current_config
 from .parse_hooks import constrain_number_hook
 from .errors import ConfigurationError, UserError
 from .help_cmd import make_help_cmd
 from .cli_coalesce import make_cli_coalesce_command
 from .parsers import parsers
-from .handlers import ERROR_FATAL_RENDITION, RESET_RENDITION
+from .resolver import NameNotFoundError, ResolveStep, Resolver, ResolvingState, SchemeHandler, create_file_handler, create_http_handler, InvalidSourceError
 
 
 MAX_SOURCES: int = 2**32
@@ -34,21 +29,6 @@ ignore_cli.add_command(make_help_cmd(ignore_cli, description))
 
 
 CONSTRAIN_PRIORITY_POST_HOOK: Callable[[int], Any] = constrain_number_hook((int,), 1, MAX_SOURCES, exception_message="Lowest priority is 1")
-
-
-class InvalidSourceError(UserError):
-    def __init__(self, *args: Any) -> None:
-        super().__init__(*args)
-
-
-class TemplateNotFoundError(UserError):
-    def __init__(self, *args: Any) -> None:
-        super().__init__(*args)
-
-
-class InvalidContentType(TemplateNotFoundError):
-    def __init__(self, *args: Any) -> None:
-        super().__init__(*args)
 
 
 SOURCE_SPEC_PARAMETER_NAME = "source-spec"
@@ -84,60 +64,21 @@ class SchemeDomain(StrEnum):
 ignore_cli.parsers[SchemeDomain] = create_enum_parser(SchemeDomain)
 ignore_cli.parsers[SourceSpec] = lambda s: int(s) if s.isdigit() else s
 
-type SchemeHandler = tuple[SchemeDomain, Callable[[ParseResult], Coroutine[Any, Any, str]]]
 
-
-async def file_handler(url: ParseResult) -> str:
-    assert url.scheme == "file"
-
-    if url.params:
-        raise InvalidSourceError(f"Source cannot have params: {urlunparse(url)}")
-    if url.query:
-        raise InvalidSourceError(f"Source cannot have query: {urlunparse(url)}")
-
-    path: Path = Path(f"{url.netloc}{url.path}")
-    if not path.exists():
-        raise TemplateNotFoundError(f"{url.scheme} scheme: Template {path} not found")
-
-    async with aiofiles.open(path, "r") as template_file:
-        return await template_file.read()
-
-
-http_client_session: ClientSession | None = None
-
-
-async def http_handler(url: ParseResult) -> str:
-    assert url.scheme in ("http", "https")
-    global http_client_session
-    if http_client_session is None:
-        http_client_session = ClientSession()
-
-    try:
-        async with http_client_session.get(urlunparse(url), raise_for_status=True) as response:
-            if not response.content_type.startswith("text/plain"):
-                raise InvalidContentType(f"Content-Type for {urlunparse(url)} was not text/plain")
-
-            return await response.text()
-    except ClientResponseError as err:
-        if err.status != 404:
-            raise
-        raise TemplateNotFoundError(*err.args) from err
-
-
-scheme_handlers: dict[str, SchemeHandler] = {
-    "file": (SchemeDomain.Local, file_handler),
-    "http": (SchemeDomain.Internet, http_handler),
-    "https": (SchemeDomain.Internet, http_handler)
+scheme_handlers: dict[str, tuple[SchemeDomain, SchemeHandler]] = {
+    "file": (SchemeDomain.Local, create_file_handler()),
+    "http": (SchemeDomain.Internet, create_http_handler(["text/plain"])),
+    "https": (SchemeDomain.Internet, create_http_handler(["text/plain"]))
 }
 
 
 def source_error(source_str: str) -> InvalidSourceError | None:
     if source_str.count("{}") != 1:
-        return InvalidSourceError("All sources must have a {} format placeholder.")
+        return InvalidSourceError(source_str, "All sources must have a {} format placeholder.")
 
     parsed: ParseResult = urlparse(source_str)
     if parsed.scheme not in scheme_handlers:
-        return InvalidSourceError(f"Unsupported scheme: {parsed.scheme}")
+        return InvalidSourceError(source_str, "Unsupported scheme")
 
     return None
 
@@ -253,6 +194,35 @@ def source_formats_with(
     return source_formats
 
 
+def template_command_verify_arguments(
+    *templates: str,
+    domain: Optional[list[SchemeDomain]],
+    header: str,
+    footer: str
+) -> None:
+    domain = domain or [d for d in SchemeDomain]
+
+    if header.count("{}") != 1:
+        raise CommandArgumentError("'header' must contain one '{}' for the template name")
+    if not all(line.startswith("#") for line in header.splitlines()):
+        raise CommandArgumentError("'header' lines must start with '#' since they should be comments.")
+
+    if footer.count("{}") != 1:
+        raise CommandArgumentError("'footer' must contain one '{}' for the template name")
+    if not all(line.startswith("#") for line in footer.splitlines()):
+        raise CommandArgumentError("'footer' lines must start with '#' since they should be comments.")
+
+    if not templates:
+        raise CommandArgumentError("Must enter at least one template")
+
+    for template in templates:
+        if not template:
+            raise CommandArgumentError("Must not have empty template name")
+        if scheme := urlparse(template).scheme:
+            if scheme_handlers[scheme][0] not in domain:
+                raise InvalidSourceError(template, f"scheme {scheme} not within specified domains")
+
+
 @ignore_cli.cmd(help="Create templates")
 async def template(
     *templates: str,
@@ -281,139 +251,57 @@ async def template(
     ] = "# < {}"
 ) -> None:
     domain = domain or [d for d in SchemeDomain]
-
-    if header.count("{}") != 1:
-        raise CommandArgumentError("'header' must contain one '{}' for the template name")
-    if not all(line.startswith("#") for line in header.splitlines()):
-        raise CommandArgumentError("'header' lines must start with '#' since they should be comments.")
-
-    if footer.count("{}") != 1:
-        raise CommandArgumentError("'footer' must contain one '{}' for the template name")
-    if not all(line.startswith("#") for line in footer.splitlines()):
-        raise CommandArgumentError("'footer' lines must start with '#' since they should be comments.")
-
-    if not templates:
-        raise CommandArgumentError("Must enter at least one template")
-
-    for template in templates:
-        if not template:
-            raise CommandArgumentError("Must not have empty template name")
-        if scheme := urlparse(template).scheme:
-            if scheme not in scheme_handlers:
-                raise InvalidSourceError(f"Unsupported scheme {scheme} for {template}")
-            if scheme_handlers[scheme][0] not in domain:
-                raise InvalidSourceError(f"scheme {scheme} not within specified domains")
-
+    template_command_verify_arguments(*templates, domain=domain, header=header, footer=footer)
     source_formats: list[str] = source_formats_with(source, strict, domain)
     if not source_formats:
         raise CommandArgumentError("No sources for specified domains")
 
-    first_source_parsed: ParseResult = urlparse(source_formats[0])
-    templates_indicies_tasks: list[tuple[str, int, Task[str]]] = []
-    scr_reset: ANSIControl | str
-    error_strings: list[str] = []
-    in_place_print: InPlacePrint | None = None
-    if status_file := status_tty():
-        in_place_print: InPlacePrint | None = InPlacePrint(status_file)
+    printer: TaskStatusPrinter = TaskStatusPrinter()
+    status_print_recieved: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_GREEN, SET_BOLD_MODE))
+    status_print_fetching: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(SET_BLINKING_MODE))
+    status_print_scr_reset: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(SCR_RESET))
+    status_print_error_print_red: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_RED, SET_BLINKING_MODE))
+    error_print_red: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_RED, SET_BOLD_MODE))
+    error_print_scr_reset: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(SCR_RESET))
 
-    final_error_file: TextIO = in_place_print._file if in_place_print else stderr
-    print(f"Using sources:\n{'\n'.join(f"{i + 1}:{source}" for i, source in enumerate(source_formats))}", file=status_file or final_error_file)
+    printer.final_print(f"Using sources:\n{'\n'.join(f"{i + 1}:{source}" for i, source in enumerate(source_formats))}")
 
-    def current_status(with_errors: bool = True) -> str:
-        received_scr: ANSIControl | str = SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_GREEN)
-        fetching_scr: ANSIControl = SELECT_CHARACTER_RENDITION.with_args(SET_BLINKING_MODE)
-        scr_reset: ANSIControl = SELECT_CHARACTER_RENDITION.with_args(SCR_RESET)
-        return "\n".join([
-            *(error_strings if with_errors else []),
-            *[
-                f"{template}: {(
-                    f"{received_scr}Received from {index + 1}!{scr_reset}"
-                    if task.done() else
-                    f"{fetching_scr}Fetching from {index + 1}...{scr_reset}"
-                )}"
-                for template, index, task in templates_indicies_tasks
-            ]
-        ])
+    def on_step(resolve_step: ResolveStep) -> None:
+        if resolve_step.exception_raised:
+            printer.error_print(
+                f"{error_print_red}{resolve_step.exception_raised.name}: {resolve_step.exception_raised.task.exception().__class__.__name__}"
+                f" from source {resolve_step.exception_raised.current_source_index + 1}{error_print_scr_reset}"
+                f": {resolve_step.exception_raised.task.exception()}"
+            )
+        current_status_string: str = "Current Status:\n"
+        for i, resolving in enumerate(resolve_step.all):
+            current_status_string += f"{resolving.name}: "
+            if not resolving.task.done():
+                current_status_string += f"Fetching from {resolving.current_source_index + 1}{status_print_fetching}...{status_print_scr_reset}"
+            elif resolving.task.exception():
+                current_status_string += f"{status_print_error_print_red}Error fetching from {resolving.current_source_index + 1}.{status_print_scr_reset}"
+            else:
+                current_status_string += f"{status_print_recieved}Received from {resolving.current_source_index + 1}!{status_print_scr_reset}"
+            if i != len(resolve_step.all) - 1:
+                current_status_string += "\n"
 
-    for template in templates:
-        as_url: ParseResult = urlparse(template)
-        if as_url.scheme:
-            assert as_url.scheme in scheme_handlers
-            templates_indicies_tasks.append((
-                template, -1, create_task(scheme_handlers[as_url.scheme][1](as_url))
-            ))
-            continue
-        templates_indicies_tasks.append((
-            template,
-            0,
-            create_task(scheme_handlers[first_source_parsed.scheme][1](urlparse(source_formats[0].format(template))))
-        ))
+        printer.status_print(current_status_string)
 
-    if in_place_print:
-        in_place_print(current_status(), end="")
-
-    has_incomplete: bool = True
-    while has_incomplete:
-        has_incomplete = False
-        await wait((task for _, _, task in templates_indicies_tasks), return_when=FIRST_COMPLETED)
-        for i in range(len(templates_indicies_tasks)):
-            template, format_index, task = templates_indicies_tasks[i]
-            if not task.done():
-                has_incomplete = True
-                continue
-            if task.exception():
-                has_incomplete = True
-                format_index += 1
-                if format_index == len(source_formats):
-                    if in_place_print:
-                        in_place_print.done()
-                    else:
-                        print("\n".join(error_strings), file=final_error_file)
-                    raise TemplateNotFoundError(f"Could not resolve template name: {template}.")
-
-                if not isinstance(task.exception(), TemplateNotFoundError):
-                    buffer: StringIO = StringIO()
-                    error_scr: ANSIControl | str = ERROR_FATAL_RENDITION if final_error_file.isatty() else ""
-                    scr_reset: ANSIControl | str = RESET_RENDITION if final_error_file.isatty() else ""
-                    print(
-                        error_scr,
-                        task.exception().__class__.__name__,
-                        f" from source {format_index} for template '{template}': ",
-                        scr_reset,
-                        ": ",
-                        task.exception(),
-                        sep="",
-                        file=buffer
-                    )
-                    error_strings.append(buffer.getvalue())
-
-                source_format: str = source_formats[format_index]
-                templates_indicies_tasks[i] = (
-                    template,
-                    format_index,
-                    create_task(scheme_handlers[urlparse(source_format).scheme][1](urlparse(source_format.format(template))))
-                )
-                if in_place_print:
-                    in_place_print(current_status(), end="")
-                continue
-
-    if in_place_print:
-        in_place_print(current_status(False), end="")
-        in_place_print.done()
-    else:
-        file: TextIO = in_place_print._file if in_place_print else stderr
-        received_scr: ANSIControl | str = SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_GREEN) if file.isatty() else ""
-        scr_reset = SELECT_CHARACTER_RENDITION.with_args(SCR_RESET) if file.isatty() else ""
-        print("\n".join([
-            f"{template}: {received_scr}Received from source {index + 1}!{scr_reset}"
-            for template, index, _ in templates_indicies_tasks
-        ]), file=file)
-
-    if error_strings:
-        print("\n".join(error_strings), file=final_error_file)
+    resolver: Resolver = Resolver(
+        source_formats,
+        {scheme: handler for scheme, (_, handler) in scheme_handlers.items()},
+        on_step
+    )
+    try:
+        resolved_templates: list[ResolvingState] = await resolver.resolve(templates)
+    except NameNotFoundError:
+        on_step(ResolveStep(None, resolver.partial_states))
+        raise
+    finally:
+        printer.status_done()
 
     built: str = separator.join(
-        f"{(f'{header.format(template)}\n' if header else '')}{task.result()}{(f'{footer.format(template)}\n' if footer else '')}"
-        for template, _, task in templates_indicies_tasks
+        f"{(f'{header.format(resolved.name)}\n' if header else '')}{resolved.task.result()}{(f'{footer.format(resolved.name)}\n' if footer else '')}"
+        for resolved in resolved_templates
     )
     print(built, end=("" if built.endswith('\n') else '\n'), flush=True)

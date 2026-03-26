@@ -2,7 +2,7 @@ from typing import TextIO, Any
 from sys import stdout, stderr
 from io import StringIO
 from os import get_terminal_size
-from npycli.ansi import strip_ansi, CURSOR_UP, INSERT_NEW_LINE
+from npycli.ansi import ANSIControl, strip_ansi, CURSOR_UP, INSERT_NEW_LINE
 
 
 class InPlacePrint:
@@ -110,3 +110,54 @@ def status_tty() -> TextIO | None:
         return stderr
 
     return None
+
+
+class TaskStatusPrinter:
+    def __init__(self) -> None:
+        self.in_place_print: InPlacePrint | None = None
+        self.status_file: TextIO
+        self.error_file: TextIO
+        self.final_file: TextIO
+
+        if status_file := status_tty():
+            self.in_place_print = InPlacePrint(status_file)
+            self.status_file = status_file
+            self.error_file = stderr
+            self.final_file = stderr
+        else:
+            self.status_file = stderr
+            self.error_file = stderr
+            self.final_file = stderr
+
+    def ansi_guard(self, ansi: ANSIControl) -> str:
+        if self.in_place_print:
+            return str(ansi)
+        return ""
+
+    def status_print(self, *values: Any, sep: str = " ", end: str | None = None) -> bool:
+        if self.in_place_print:
+            return self.in_place_print.print(*values, sep=sep, end="" if end is None else end)
+        print(*values, sep=sep, end=end, file=self.status_file)
+        return True
+
+    def error_print(self, *values: Any, sep: str = " ", end: str | None = None) -> None:
+        if self.in_place_print:
+            self.in_place_print.print_above(*values, sep=sep, end="" if end is None else end)
+            return
+        print(*values, sep=sep, end=end, file=self.error_file)
+
+    def final_print(self, *values: Any, sep: str = " ", end: str | None = None) -> None:
+        if self.in_place_print:
+            self.in_place_print.print_above(*values, sep=sep, end="" if end is None else end)
+            return
+        print(*values, sep=sep, end=end, file=self.final_file)
+
+    def status_done(self) -> bool:
+        if self.in_place_print is None:
+            return True
+        return self.in_place_print.done()
+
+    def status_clear(self) -> bool:
+        if self.in_place_print is None:
+            return True
+        return self.in_place_print.clear()
