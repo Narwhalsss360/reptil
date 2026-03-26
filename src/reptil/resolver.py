@@ -10,16 +10,16 @@ from .errors import UserError
 
 
 class InvalidSourceError(UserError):
-    def __init__(self, source: str, reason: str) -> None:
+    def __init__(self, source: str, reason: str, *args: Any) -> None:
         self.source: str = source
         self.reason: str = reason
-        super().__init__(f"{source}: {reason}")
+        super().__init__(f"{source}: {reason}", *args)
 
 
 class NameNotFoundError(UserError):
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, *args: Any) -> None:
         self.name: str = name
-        super().__init__(f"Could not resolve: {name}.")
+        super().__init__(f"Could not resolve: {name}.", *args)
 
 
 class InvalidContentType(NameNotFoundError):
@@ -33,8 +33,6 @@ type SchemeHandler = Callable[[ParseResult], Coroutine[Any, Any, str]]
 def create_file_handler(not_found_exception_type: type[Exception] = NameNotFoundError) -> SchemeHandler:
     async def file_handler(url: ParseResult) -> str:
         assert url.scheme == "file"
-        from asyncio import sleep
-        await sleep(3)
 
         if url.params:
             raise InvalidSourceError(urlunparse(url), "Source cannot have params")
@@ -51,22 +49,17 @@ def create_file_handler(not_found_exception_type: type[Exception] = NameNotFound
     return file_handler
 
 
-http_client_session: ClientSession | None = None
-
-
 def create_http_handler(content_types: list[str], not_found_exception_type: type[Exception] = NameNotFoundError) -> SchemeHandler:
     async def http_handler(url: ParseResult) -> str:
         assert url.scheme in ("http", "https")
-        global http_client_session
-        if http_client_session is None:
-            http_client_session = ClientSession()
 
         try:
-            async with http_client_session.get(urlunparse(url), raise_for_status=True) as response:
-                if response.content_type in content_types:
-                    raise InvalidContentType(f"Content-Type for {urlunparse(url)} is unsupported.")
+            async with ClientSession() as http_client_session:
+                async with http_client_session.get(urlunparse(url), raise_for_status=True) as response:
+                    if response.content_type not in content_types:
+                        raise InvalidContentType(f"Content-Type of {response.content_type} for {urlunparse(url)} is unsupported.")
 
-                return await response.text()
+                    return await response.text()
         except ClientResponseError as err:
             if err.status != 404:
                 raise

@@ -2,4 +2,5 @@ from reptil import reptil
 from reptil.dbg import set_debug
 
 set_debug()
-reptil("""ignore template Python.gitignore VisualStudioCode.gitignore Vim.gitignore""")
+cmd: str = """ignore template --domain Internet Alteryx.gitignore AltiumDesigner.gitignore V.gitignore Xilinx.gitignore libogc.gitignore Python.gitignore VisualStudio.gitignore  VisualStudioCode.gitignore"""
+reptil(cmd)

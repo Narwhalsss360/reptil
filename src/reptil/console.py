@@ -13,11 +13,13 @@ class InPlacePrint:
     @staticmethod
     def wrap(string: str, columns: int) -> list[str]:
         lines: list[str] = string.split("\n")
-        for i in range(len(lines)):
+        i: int = 0
+        while i < len(lines):
             if len(strip_ansi(lines[i])) > columns:
                 this, next = lines[i][:columns], lines[i][columns:]
                 lines[i] = this
                 lines.insert(i + 1, next)
+            i += 1
         return lines
 
     @staticmethod
