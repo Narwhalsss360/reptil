@@ -9,15 +9,15 @@ from npycli import (
     Description
 )
 from pathlib import Path
-from npycli.parameters import BypassParse
-
 from reptil.dbg import set_debug
+
 from .config import CONFIG_PATH, TAB_STRING, ReptilConfig, current_config, commit
 from .help_cmd import make_help_cmd
 from .handlers import retvals_handler, errors_handler
 from .cli_coalesce import make_cli_coalesce_command
 from .parsers import bool_parser, parsers
 from .ignore import ignore_cli
+from .license import license_cli
 
 
 if argv:
@@ -29,7 +29,7 @@ else:
     title = "reptil"
 
 main_cli: CLI = CLI(title, parsers=parsers)
-sub_clis: tuple[CLI, ...] = ignore_cli,
+sub_clis: tuple[CLI, ...] = ignore_cli, license_cli
 description: str = (
     f"{main_cli.title} CLI.\n"
     f"Configuration: {CONFIG_PATH}\n"
@@ -77,11 +77,6 @@ def make_config(
 @main_cli.cmd("dump-config", help="Dump the current config to stdout")
 def dump_config() -> str:
     return current_config().to_json()
-
-
-@main_cli.cmd()
-def echo(*entries: BypassParse) -> str:
-    return repr(entries)
 
 
 def main(args: list[str]) -> int:
