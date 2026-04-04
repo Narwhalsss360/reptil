@@ -1,6 +1,6 @@
 from typing import Annotated, Callable, Any, Optional
 from urllib.parse import ParseResult, urlparse
-from npycli import CLI
+from npycli import CLI, Description
 from npycli.parameters import Alias, AnnotationPreview, ParseHooks, DefaultPreview
 from npycli.errors import CommandArgumentError
 from npycli.ansi import FOREGROUND_GREEN, FOREGROUND_RED, SCR_RESET, SELECT_CHARACTER_RENDITION, SET_BLINKING_MODE, SET_BOLD_MODE
@@ -52,16 +52,18 @@ type SourcePiorityAnnotated = Annotated[
 
 
 type Substitution = KVP[str]
+KVP_DELIMITER: str = "="
 
 
 type Substitutions = Annotated[
     Substitution,
-    AnnotationPreview("...")
+    AnnotationPreview(f"Key{KVP_DELIMITER}Value Pairs..."),
+    Description(f"Specify the value of the argument as a key-value pair, ex. {license_cli.kwarg_prefix}substitution MyKey{KVP_DELIMITER}MyValue")
 ]
 
 
 license_cli.parsers[SourceSpec] = lambda s: int(s) if s.isdigit() else s
-license_cli.parsers[Substitution] = create_kvp_parser(str)
+license_cli.parsers[Substitution] = create_kvp_parser(str, KVP_DELIMITER)
 
 
 scheme_handlers: dict[str, SchemeHandler] = {

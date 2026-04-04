@@ -40,6 +40,13 @@ def cmd_basic_help_with_help_text(cmd: Command) -> str:
     return f"{cmd.basic_command_help()}\n{TAB_STRING}{cmd.help.replace("\n", f"\n{TAB_STRING}")}"
 
 
+def parameter_basic_help_with_description(parameter: CommandParameter) -> str:
+    if not parameter.description:
+        return parameter.basic_parameter_help()
+
+    return f"{parameter.basic_parameter_help()}\n{TAB_STRING}{parameter.description.replace("\n", f"\n{TAB_STRING}")}"
+
+
 def make_help_cmd(cli: CLI, cli_description: str) -> Command:
     @alias_kwargs({
         "command_name": ("command-name",),
@@ -57,7 +64,7 @@ def make_help_cmd(cli: CLI, cli_description: str) -> Command:
         if extended:
             command_help, parameter_help = Command.extended_command_help, CommandParameter.extended_parameter_help
         else:
-            command_help, parameter_help = cmd_basic_help_with_help_text, CommandParameter.basic_parameter_help
+            command_help, parameter_help = cmd_basic_help_with_help_text, parameter_basic_help_with_description
 
         if command_name is None:
             if properties:
