@@ -96,13 +96,13 @@ def make_help_cmd(cli: CLI, cli_description: str) -> Command:
             "h"
         ),
         help=(
-            "<   >: Positional or keyword argument\n"
-            "<*   >: Variable positional\n"
+            "<     >: Positional or keyword argument\n"
+            "<*    >: Variable positional\n"
             "<**   >: Variable keyword\n"
-            "/: Positional-keyword only delimiter\n"
+            "/      : Positional-keyword only delimiter\n"
             "<:    >: Parameter type\n"
-            "<: =    >: Default value\n"
-            "[   ]: Boolean flag (keyword only, no value needed)\n"
+            "<: =  >: Default value\n"
+            "[     ]: Boolean flag (keyword only, no value needed)\n"
             f"Keyword prefix: {cli.kwarg_prefix}"
         ),
         kwarg_prefix=cli.kwarg_prefix

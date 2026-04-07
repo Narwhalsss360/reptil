@@ -31,13 +31,18 @@ class ReptilConfig:
 __config__: ReptilConfig | None = None
 
 
+def set_config(config_path: Path) -> ReptilConfig:
+    if not config_path.is_file():
+        raise FileNotFoundError(f"Configuration file @ {config_path} not found")
+    with open(config_path, "r") as config_file:
+        __config__ = ReptilConfig.from_json(config_file.read())
+    return __config__
+
+
 def current_config() -> ReptilConfig:
     global __config__
     if __config__ is None:
-        if not CONFIG_PATH.is_file():
-            raise FileNotFoundError(f"Configuration file @ {CONFIG_PATH} not found")
-        with open(CONFIG_PATH, "r") as config_file:
-            __config__ = ReptilConfig.from_json(config_file.read())
+        return set_config(CONFIG_PATH)
 
     return __config__
 

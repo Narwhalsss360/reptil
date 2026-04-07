@@ -249,7 +249,7 @@ async def template(
         str,
         Description("The footer for the template. Use {} for the template name")
     ] = "# < {}"
-) -> None:
+):
     domain = domain or [d for d in SchemeDomain]
     template_command_verify_arguments(*templates, domain=domain, header=header, footer=footer)
     source_formats: list[str] = source_formats_with(source, strict, domain)

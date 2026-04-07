@@ -1,17 +1,21 @@
 from asyncio import CancelledError
-from typing import Annotated, Any
+from typing import Annotated, Any, Optional
 from sys import argv, stderr
 from npycli import (
     CLI,
     Alias,
+    AnnotationPreview,
     CLIError,
     Command,
+    CommandArgumentError,
+    DefaultPreview,
     Description
 )
+from npycli.parameters import BypassParse
 from pathlib import Path
 from reptil.dbg import set_debug
 
-from .config import CONFIG_PATH, TAB_STRING, ReptilConfig, current_config, commit
+from .config import CONFIG_PATH, TAB_STRING, ReptilConfig, current_config, commit, set_config
 from .help_cmd import make_help_cmd
 from .handlers import retvals_handler, errors_handler
 from .cli_coalesce import make_cli_coalesce_command
@@ -29,17 +33,6 @@ else:
     title = "reptil"
 
 main_cli: CLI = CLI(title, parsers=parsers)
-sub_clis: tuple[CLI, ...] = ignore_cli, license_cli
-description: str = (
-    f"{main_cli.title} CLI.\n"
-    f"Configuration: {CONFIG_PATH}\n"
-    f"Sub-CLIS:\n{"\n".join([f"{TAB_STRING}{cli.title}" for cli in sub_clis])}\n"
-    f"Invoke a command by specifying it's name, ex. {main_cli.title} help"
-)
-help_cmd: Command = make_help_cmd(main_cli, description)
-main_cli.add_command(help_cmd)
-for sub_cli in sub_clis:
-    main_cli.add_command(make_cli_coalesce_command(main_cli, sub_cli))
 
 
 @main_cli.retvals()
@@ -79,12 +72,27 @@ def dump_config() -> str:
     return current_config().to_json()
 
 
-def main(args: list[str]) -> int:
-    if "!DEBUG" in args:
-        args.remove("!DEBUG")
-        set_debug()
-
+def main(
+    *main_args: BypassParse,
+    config: Annotated[
+        Optional[Path],
+        Description("Specify a configuration path"),
+        AnnotationPreview("Path"),
+        DefaultPreview(str(CONFIG_PATH))
+    ] = None,
+    debug: Annotated[
+        bool,
+        Description("Debug mode")
+    ] = False
+) -> int:
     try:
+        args: list[str] = list(main_args)
+        if debug:
+            set_debug()
+
+        if config is not None:
+            set_config(config)
+
         retval: Any = main_cli.exec(args)
     except CLIError as err:
         retval = errors_handler(main_cli, Command(lambda: None, (main_cli.title,)), err)
@@ -97,8 +105,26 @@ def main(args: list[str]) -> int:
     return 0
 
 
+main_cmd: Command = Command.create(main, kwarg_prefix=main_cli.kwarg_prefix)
+sub_clis: tuple[CLI, ...] = ignore_cli, license_cli
+description: str = (
+    f"{main_cli.title} CLI.\n"
+    f"Sub-CLIS:\n{"\n".join([f"{TAB_STRING}{cli.title}" for cli in sub_clis])}\n"
+    f"Invoke a command by specifying it's name, ex. {main_cli.title} help\n"
+    f"Global options and flags:\n"
+    f"{main_cli.title} <*> {" ".join([parameter.basic_parameter_help() for parameter in main_cmd.parameters[1:]])} <**>"
+)
+help_cmd: Command = make_help_cmd(main_cli, description)
+main_cli.add_command(help_cmd)
+for sub_cli in sub_clis:
+    main_cli.add_command(make_cli_coalesce_command(main_cli, sub_cli))
+
+
 def entry() -> None:
-    exit(main(argv[1:]))
+    try:
+        exit(main_cmd.exec_with(argv[1:], main_cli.parsers))
+    except CommandArgumentError as e:
+        exit(errors_handler(main_cli, main_cmd, e))
 
 
 if __name__ == "__main__":
