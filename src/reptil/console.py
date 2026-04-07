@@ -106,10 +106,18 @@ class InPlacePrint:
 
 def status_tty() -> TextIO | None:
     if stdout.isatty():
-        return stdout
+        try:
+            get_terminal_size(stdout.fileno())
+            return stdout
+        except OSError:
+            pass
 
     if stderr.isatty():
-        return stderr
+        try:
+            get_terminal_size(stderr.fileno())
+            return stderr
+        except OSError:
+            pass
 
     return None
 
