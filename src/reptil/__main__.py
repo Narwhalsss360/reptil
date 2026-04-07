@@ -18,7 +18,7 @@ from reptil.dbg import set_debug
 from .config import CONFIG_PATH, TAB_STRING, ReptilConfig, current_config, commit, set_config
 from .help_cmd import make_help_cmd
 from .handlers import retvals_handler, errors_handler
-from .cli_coalesce import make_cli_coalesce_command
+from .cli_coalesce import make_cli_coalesce_command, get_sub_cli
 from .parsers import bool_parser, parsers
 from .ignore import ignore_cli
 from .license import license_cli
@@ -72,8 +72,12 @@ def dump_config() -> str:
     return current_config().to_json()
 
 
+help_cmd: Command
+
+
 def main(
     *main_args: BypassParse,
+    help: bool = False,
     config: Annotated[
         Optional[Path],
         Description("Specify a configuration path"),
@@ -93,7 +97,17 @@ def main(
         if config is not None:
             set_config(config)
 
-        retval: Any = main_cli.exec(args)
+        if help:
+            if len(main_args) > 0 and (sub_cli := get_sub_cli(main_cli, main_args[0])) is not None:
+                retval = main_cli.exec([sub_cli.title, help_cmd.name, *main_args[1:]])
+
+            try:
+                retval = main_cli.exec([help_cmd.name, *main_args])
+            except CommandArgumentError:
+                retval = main_cli.exec([help_cmd.name])
+
+        else:
+            retval: Any = main_cli.exec(args)
     except CLIError as err:
         retval = errors_handler(main_cli, Command(lambda: None, (main_cli.title,)), err)
     except (KeyboardInterrupt, CancelledError) as err:
@@ -114,7 +128,7 @@ description: str = (
     f"Global options and flags:\n"
     f"{main_cli.title} <*> {" ".join([parameter.basic_parameter_help() for parameter in main_cmd.parameters[1:]])} <**>"
 )
-help_cmd: Command = make_help_cmd(main_cli, description)
+help_cmd = make_help_cmd(main_cli, description)
 main_cli.add_command(help_cmd)
 for sub_cli in sub_clis:
     main_cli.add_command(make_cli_coalesce_command(main_cli, sub_cli))

@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, cast
 from sys import stderr
 from asyncio import run
 from inspect import iscoroutine
@@ -16,6 +16,9 @@ RESET_RENDITION: ANSIControl = SELECT_CHARACTER_RENDITION.with_args(SCR_RESET)
 
 
 def retvals_handler(cli: CLI, command: Command, retval: Any) -> Any:
+    cast(None, cli)
+    cast(None, command)
+
     if iscoroutine(retval):
         retval = run(retval, debug=debugging_mode())
     return retval

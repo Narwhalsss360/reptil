@@ -4,7 +4,8 @@ from dataclasses import fields
 from inspect import getmembers
 from npycli import CLI, Alias
 from npycli.kwarg_aliasing import alias_kwargs
-from npycli.command import Command, CommandParameter
+from npycli.command import Command
+from npycli.parameters import CommandParameter
 from reptil.config import TAB_STRING
 
 if TYPE_CHECKING:
@@ -79,7 +80,7 @@ def make_help_cmd(cli: CLI, cli_description: str) -> Command:
             return f"{command_name} is not a command."
 
         if parameter_name is not None:
-            if (parameter := next(filter(lambda p: parameter_name in p.names, command.parameters), None)) is None:  # type: ignore
+            if (parameter := next(filter(lambda p: parameter_name in p.names, command.parameters), None)) is None:
                 return f"'{parameter_name}' is not a parameter"
             if properties:
                 return "\n".join([f"{prop}: {val}" for prop, val in get_fields_and_properties(parameter).items()])
