@@ -1,6 +1,8 @@
 from asyncio import CancelledError
-from typing import Annotated, Any, Optional
-from sys import argv, stderr
+from pathlib import Path
+from sys import argv, exit, stderr
+from typing import Annotated, Any
+
 from npycli import (
     CLI,
     Alias,
@@ -9,20 +11,26 @@ from npycli import (
     Command,
     CommandArgumentError,
     DefaultPreview,
-    Description
+    Description,
 )
 from npycli.parameters import BypassParse
-from pathlib import Path
+
 from reptil.dbg import set_debug
 
-from .config import CONFIG_PATH, TAB_STRING, ReptilConfig, current_config, commit, set_config
+from .cli_coalesce import get_sub_cli, make_cli_coalesce_command
+from .config import (
+    CONFIG_PATH,
+    TAB_STRING,
+    ReptilConfig,
+    commit,
+    current_config,
+    set_config,
+)
+from .handlers import errors_handler, retvals_handler
 from .help_cmd import make_help_cmd
-from .handlers import retvals_handler, errors_handler
-from .cli_coalesce import make_cli_coalesce_command, get_sub_cli
-from .parsers import bool_parser, parsers
 from .ignore import ignore_cli
 from .license import license_cli
-
+from .parsers import bool_parser, parsers
 
 if argv:
     if Path(argv[0]).name.endswith(".py"):
@@ -45,22 +53,38 @@ def retvals(command: Command, retval: Any) -> Any:
 
 @main_cli.errors()
 def errors(command: Command, exception: Exception) -> Any:
-    cli: CLI = exception.cli if isinstance(exception, CLIError) and exception.cli else main_cli
-    command = exception.command if isinstance(exception, CLIError) and exception.command else command
+    cli: CLI = (
+        exception.cli if isinstance(exception, CLIError) and exception.cli else main_cli
+    )
+    command = (
+        exception.command
+        if isinstance(exception, CLIError) and exception.command
+        else command
+    )
     if exception.__class__ is CLIError and isinstance(exception.__cause__, Exception):
         exception = exception.__cause__
 
     return errors_handler(cli, command, exception)
 
 
-@main_cli.cmd("make-config", help="Make the default configuration and output to stdout (default) or to file")
+@main_cli.cmd(
+    "make-config",
+    help="Make the default configuration and output to stdout (default) or to file",
+)
 def make_config(
-    write_file: Annotated[bool, Description("Write to file instead of srdout"), Alias("write-file", private=True)] = False
+    write_file: Annotated[
+        bool,
+        Description("Write to file instead of srdout"),
+        Alias("write-file", private=True),
+    ] = False,
 ) -> str | None:
     if write_file:
-        if CONFIG_PATH.exists():
-            if not bool_parser(input("Are you sure you want to overwrite the current configuration (y/n)? ")):
-                raise CancelledError()
+        if CONFIG_PATH.exists() and not bool_parser(
+            input(
+                "Are you sure you want to overwrite the current configuration (y/n)? "
+            )
+        ):
+            raise CancelledError()
         commit(ReptilConfig())
         return None
 
@@ -79,15 +103,12 @@ def main(
     *main_args: BypassParse,
     help: bool = False,
     config: Annotated[
-        Optional[Path],
+        Path | None,
         Description("Specify a configuration path"),
         AnnotationPreview("Path"),
-        DefaultPreview(str(CONFIG_PATH))
+        DefaultPreview(str(CONFIG_PATH)),
     ] = None,
-    debug: Annotated[
-        bool,
-        Description("Debug mode")
-    ] = False
+    debug: Annotated[bool, Description("Debug mode")] = False,
 ) -> int:
     try:
         args: list[str] = list(main_args)
@@ -98,7 +119,10 @@ def main(
             set_config(config)
 
         if help:
-            if len(main_args) > 0 and (sub_cli := get_sub_cli(main_cli, main_args[0])) is not None:
+            if (
+                len(main_args) > 0
+                and (sub_cli := get_sub_cli(main_cli, main_args[0])) is not None
+            ):
                 retval = main_cli.exec([sub_cli.title, help_cmd.name, *main_args[1:]])
 
             try:
@@ -123,10 +147,10 @@ main_cmd: Command = Command.create(main, kwarg_prefix=main_cli.kwarg_prefix)
 sub_clis: tuple[CLI, ...] = ignore_cli, license_cli
 description: str = (
     f"{main_cli.title} CLI.\n"
-    f"Sub-CLIS:\n{"\n".join([f"{TAB_STRING}{cli.title}" for cli in sub_clis])}\n"
+    f"Sub-CLIS:\n{'\n'.join([f'{TAB_STRING}{cli.title}' for cli in sub_clis])}\n"
     f"Invoke a command by specifying it's name, ex. {main_cli.title} help\n"
     f"Global options and flags:\n"
-    f"{main_cli.title} <*> {" ".join([parameter.basic_parameter_help() for parameter in main_cmd.parameters[1:]])} <**>"
+    f"{main_cli.title} <*> {' '.join([parameter.basic_parameter_help() for parameter in main_cmd.parameters[1:]])} <**>"
 )
 help_cmd = make_help_cmd(main_cli, description)
 main_cli.add_command(help_cmd)

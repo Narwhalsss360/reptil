@@ -1,19 +1,44 @@
-from typing import Annotated, Callable, Optional, Any
-from urllib.parse import urlparse, ParseResult
+from collections.abc import Callable
 from enum import StrEnum
-from npycli import CLI, Alias, AnnotationPreview, CommandArgumentError, DefaultPreview, Description, ParseHooks
-from npycli.ansi import FOREGROUND_GREEN, FOREGROUND_RED, SCR_RESET, SELECT_CHARACTER_RENDITION, SET_BLINKING_MODE, SET_BOLD_MODE
+from typing import Annotated, Any, Optional
+from urllib.parse import ParseResult, urlparse
+
+from npycli import (
+    CLI,
+    Alias,
+    AnnotationPreview,
+    CommandArgumentError,
+    DefaultPreview,
+    Description,
+    ParseHooks,
+)
+from npycli.ansi.const.sgr import (
+    BOLD_OR_INCREASED_INTENSITY,
+    DEFAULT_RENDITION,
+    GREEN_DISPLAY,
+    RED_DISPLAY,
+    SLOWLY_BLINKING,
+)
+from npycli.ansi.sequences import SGR
 from npycli.parsing import create_enum_parser
 
-from .console import TaskStatusPrinter
+from .cli_coalesce import make_cli_coalesce_command
 from .config import TAB_STRING, ReptilConfig, commit, current_config
-from .parse_hooks import constrain_number_hook
+from .console import TaskStatusPrinter
 from .errors import ConfigurationError, UserError
 from .help_cmd import make_help_cmd
-from .cli_coalesce import make_cli_coalesce_command
+from .parse_hooks import constrain_number_hook
 from .parsers import parsers
-from .resolver import NameNotFoundError, ResolveStep, Resolver, ResolvingState, SchemeHandler, create_file_handler, create_http_handler, InvalidSourceError
-
+from .resolver import (
+    InvalidSourceError,
+    NameNotFoundError,
+    Resolver,
+    ResolveStep,
+    ResolvingState,
+    SchemeHandler,
+    create_file_handler,
+    create_http_handler,
+)
 
 MAX_SOURCES: int = 2**32
 
@@ -231,7 +256,10 @@ async def template(
         AnnotationPreview(f"{SOURCE_SPEC_ANNOTATION_PREVIEW}..."),
         DefaultPreview("<configured>")
     ] = None,
-    strict: bool = False,
+    strict: Annotated[
+        bool,
+        Description("Whether to strictly use sources listed along with this command (False -> exented configured).")
+    ] = False,
     domain: Annotated[
         Optional[list[SchemeDomain]],
         AnnotationPreview("SchemeDomain..."),
@@ -257,12 +285,12 @@ async def template(
         raise CommandArgumentError("No sources for specified domains")
 
     printer: TaskStatusPrinter = TaskStatusPrinter()
-    status_print_recieved: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_GREEN, SET_BOLD_MODE))
-    status_print_fetching: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(SET_BLINKING_MODE))
-    status_print_scr_reset: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(SCR_RESET))
-    status_print_error_print_red: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_RED, SET_BLINKING_MODE))
-    error_print_red: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_RED, SET_BOLD_MODE))
-    error_print_scr_reset: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(SCR_RESET))
+    status_print_recieved: str = printer.ansi_guard(SGR(GREEN_DISPLAY, BOLD_OR_INCREASED_INTENSITY))
+    status_print_fetching: str = printer.ansi_guard(SGR(SLOWLY_BLINKING))
+    status_print_scr_reset: str = printer.ansi_guard(SGR(DEFAULT_RENDITION))
+    status_print_error_print_red: str = printer.ansi_guard(SGR(RED_DISPLAY, SLOWLY_BLINKING))
+    error_print_red: str = printer.ansi_guard(SGR(RED_DISPLAY, BOLD_OR_INCREASED_INTENSITY))
+    error_print_scr_reset: str = printer.ansi_guard(SGR(DEFAULT_RENDITION))
 
     printer.final_print(f"Using sources:\n{'\n'.join(f"{i + 1}:{source}" for i, source in enumerate(source_formats))}")
 

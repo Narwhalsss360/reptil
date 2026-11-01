@@ -1,11 +1,15 @@
 from __future__ import annotations
-from typing import Callable, Coroutine, Any, Iterable
-from urllib.parse import ParseResult, urlparse, urlunparse
-from asyncio import Task, create_task, wait, FIRST_COMPLETED
+
+from asyncio import FIRST_COMPLETED, Task, create_task, wait
+from collections.abc import Callable, Coroutine, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from aiohttp import ClientResponseError, ClientSession
+from typing import Any
+from urllib.parse import ParseResult, urlparse, urlunparse
+
 import aiofiles
+from aiohttp import ClientResponseError, ClientSession
+
 from .errors import UserError
 
 
@@ -30,7 +34,9 @@ class InvalidContentType(NameNotFoundError):
 type SchemeHandler = Callable[[ParseResult], Coroutine[Any, Any, str]]
 
 
-def create_file_handler(not_found_exception_type: type[Exception] = NameNotFoundError) -> SchemeHandler:
+def create_file_handler(
+    not_found_exception_type: type[Exception] = NameNotFoundError,
+) -> SchemeHandler:
     async def file_handler(url: ParseResult) -> str:
         assert url.scheme == "file"
 
@@ -49,17 +55,26 @@ def create_file_handler(not_found_exception_type: type[Exception] = NameNotFound
     return file_handler
 
 
-def create_http_handler(content_types: list[str], not_found_exception_type: type[Exception] = NameNotFoundError) -> SchemeHandler:
+def create_http_handler(
+    content_types: list[str],
+    not_found_exception_type: type[Exception] = NameNotFoundError,
+) -> SchemeHandler:
     async def http_handler(url: ParseResult) -> str:
         assert url.scheme in ("http", "https")
 
         try:
-            async with ClientSession() as http_client_session:
-                async with http_client_session.get(urlunparse(url), raise_for_status=True) as response:
-                    if response.content_type not in content_types:
-                        raise InvalidContentType(f"Content-Type of {response.content_type} for {urlunparse(url)} is unsupported.")
+            async with (
+                ClientSession() as http_client_session,
+                http_client_session.get(
+                    urlunparse(url), raise_for_status=True
+                ) as response,
+            ):
+                if response.content_type not in content_types:
+                    raise InvalidContentType(
+                        f"Content-Type of {response.content_type} for {urlunparse(url)} is unsupported."
+                    )
 
-                    return await response.text()
+                return await response.text()
         except ClientResponseError as err:
             if err.status != 404:
                 raise
@@ -82,7 +97,12 @@ class ResolveStep:
 
 
 class Resolver:
-    def __init__(self, source_formats: list[str], scheme_handlers: dict[str, SchemeHandler], on_step: Callable[[ResolveStep], None] | None = None) -> None:
+    def __init__(
+        self,
+        source_formats: list[str],
+        scheme_handlers: dict[str, SchemeHandler],
+        on_step: Callable[[ResolveStep], None] | None = None,
+    ) -> None:
         if not source_formats:
             raise ValueError("No sources for were specified")
         self.source_formats: list[str] = source_formats
@@ -92,7 +112,9 @@ class Resolver:
 
     @property
     def partial_states(self) -> list[ResolvingState]:
-        assert self._partial_states is not None, "This may only be invoked if Resolver.resolve(...) could not resolve a name"
+        assert self._partial_states is not None, (
+            "This may only be invoked if Resolver.resolve(...) could not resolve a name"
+        )
         return self._partial_states
 
     async def resolve(self, names: Iterable[str]) -> list[ResolvingState]:
@@ -100,9 +122,8 @@ class Resolver:
             return []
 
         for name in names:
-            if scheme := urlparse(name).scheme:
-                if scheme not in self.scheme_handlers:
-                    raise InvalidSourceError(name, f"Unsupported scheme: {scheme}")
+            if (scheme := urlparse(name).scheme) and scheme not in self.scheme_handlers:
+                raise InvalidSourceError(name, f"Unsupported scheme: {scheme}")
 
         first_source_parsed: ParseResult = urlparse(self.source_formats[0])
         resolving_states: list[ResolvingState] = []
@@ -111,21 +132,34 @@ class Resolver:
             as_url: ParseResult = urlparse(name)
             if as_url.scheme:
                 assert as_url.scheme in self.scheme_handlers
-                resolving_states.append(ResolvingState(
-                    name, -1, create_task(self.scheme_handlers[as_url.scheme](as_url))
-                ))
+                resolving_states.append(
+                    ResolvingState(
+                        name,
+                        -1,
+                        create_task(self.scheme_handlers[as_url.scheme](as_url)),
+                    )
+                )
                 continue
-            resolving_states.append(ResolvingState(
-                name,
-                0,
-                create_task(self.scheme_handlers[first_source_parsed.scheme](urlparse(self.source_formats[0].format(name))))
-            ))
+            resolving_states.append(
+                ResolvingState(
+                    name,
+                    0,
+                    create_task(
+                        self.scheme_handlers[first_source_parsed.scheme](
+                            urlparse(self.source_formats[0].format(name))
+                        )
+                    ),
+                )
+            )
         unresolved: list[ResolvingState] = resolving_states.copy()
 
         self.on_step(ResolveStep(None, resolving_states))
         has_incomplete: bool = True
         while has_incomplete:
-            await wait((resolving.task for resolving in unresolved), return_when=FIRST_COMPLETED)
+            await wait(
+                (resolving.task for resolving in unresolved),
+                return_when=FIRST_COMPLETED,
+            )
 
             has_incomplete = False
             i: int = 0
@@ -144,7 +178,9 @@ class Resolver:
 
                 if resolving.current_source_index + 1 == len(self.source_formats):
                     self._partial_states = resolving_states
-                    raise NameNotFoundError(resolving.name) from resolving.task.exception()
+                    raise NameNotFoundError(
+                        resolving.name
+                    ) from resolving.task.exception()
 
                 if isinstance(resolving.task.exception(), Exception):
                     self.on_step(ResolveStep(resolving, resolving_states))
@@ -152,8 +188,12 @@ class Resolver:
 
                 source_format: str = self.source_formats[resolving.current_source_index]
                 source_format_parsed: ParseResult = urlparse(source_format)
-                formatted_parsed: ParseResult = urlparse(source_format.format(resolving.name))
-                resolving.task = create_task(self.scheme_handlers[source_format_parsed.scheme](formatted_parsed))
+                formatted_parsed: ParseResult = urlparse(
+                    source_format.format(resolving.name)
+                )
+                resolving.task = create_task(
+                    self.scheme_handlers[source_format_parsed.scheme](formatted_parsed)
+                )
 
             self.on_step(ResolveStep(None, resolving_states))
         return resolving_states

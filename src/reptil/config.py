@@ -1,9 +1,10 @@
 from __future__ import annotations
-from pathlib import Path
-from dataclasses import asdict, dataclass, field
-from json import loads, dumps, JSONDecodeError
-from .errors import UserError, ConfigurationError
 
+from dataclasses import asdict, dataclass, field
+from json import JSONDecodeError, dumps, loads
+from pathlib import Path
+
+from .errors import ConfigurationError, UserError
 
 TAB_STRING: str = " " * 4
 
@@ -12,8 +13,8 @@ CONFIG_PATH: Path = Path.home() / ".reptil" / "config.json"
 
 @dataclass
 class ReptilConfig:
-    ignore_sources: list[str] = field(default_factory=lambda: [])
-    license_sources: list[str] = field(default_factory=lambda: [])
+    ignore_sources: list[str] = field(default_factory=list[str])
+    license_sources: list[str] = field(default_factory=list[str])
 
     @staticmethod
     def from_json(json_str: str) -> ReptilConfig:
@@ -40,7 +41,6 @@ def set_config(config_path: Path) -> ReptilConfig:
 
 
 def current_config() -> ReptilConfig:
-    global __config__
     if __config__ is None:
         return set_config(CONFIG_PATH)
 
@@ -56,4 +56,3 @@ def commit(config: ReptilConfig) -> None:
     with open(CONFIG_PATH, "w") as config_file:
         config_file.write(config.to_json())
     __config__ = config
-

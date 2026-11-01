@@ -1,31 +1,54 @@
-from typing import Annotated, Callable, Any, Optional
-from urllib.parse import ParseResult, urlparse
-from npycli import CLI, Description
-from npycli.parameters import Alias, AnnotationPreview, ParseHooks, DefaultPreview
-from npycli.errors import CommandArgumentError
-from npycli.ansi import FOREGROUND_GREEN, FOREGROUND_RED, SCR_RESET, SELECT_CHARACTER_RENDITION, SET_BLINKING_MODE, SET_BOLD_MODE
 import string
-from .parsers import parsers, KVP, create_kvp_parser
-from .cli_coalesce import make_cli_coalesce_command
-from .help_cmd import make_help_cmd
-from .errors import UserError, ConfigurationError
-from .config import TAB_STRING, ReptilConfig, commit, current_config
-from .parse_hooks import constrain_number_hook
-from .console import TaskStatusPrinter
-from .resolver import SchemeHandler, create_file_handler, InvalidSourceError, Resolver, ResolveStep, ResolvingState, NameNotFoundError
+from collections.abc import Callable
+from typing import Annotated, Any
+from urllib.parse import ParseResult, urlparse
 
+from npycli import CLI, Description
+from npycli.ansi.const.sgr import (
+    BOLD_OR_INCREASED_INTENSITY,
+    DEFAULT_RENDITION,
+    GREEN_DISPLAY,
+    RED_DISPLAY,
+    SLOWLY_BLINKING,
+)
+from npycli.ansi.sequences import SGR
+from npycli.errors import CommandArgumentError
+from npycli.parameters import Alias, AnnotationPreview, DefaultPreview, ParseHooks
+
+from .cli_coalesce import make_cli_coalesce_command
+from .config import TAB_STRING, ReptilConfig, commit, current_config
+from .console import TaskStatusPrinter
+from .errors import ConfigurationError, UserError
+from .help_cmd import make_help_cmd
+from .parse_hooks import constrain_number_hook
+from .parsers import KVP, create_kvp_parser, parsers
+from .resolver import (
+    InvalidSourceError,
+    NameNotFoundError,
+    Resolver,
+    ResolveStep,
+    ResolvingState,
+    SchemeHandler,
+    create_file_handler,
+)
 
 license_cli: CLI = CLI("license", parsers=parsers)
 
-sub_clis: tuple[CLI, ...] = tuple()
+sub_clis: tuple[CLI, ...] = ()
 for sub_cli in sub_clis:
     license_cli.add_command(make_cli_coalesce_command(license_cli, sub_cli))
 
-description: str = f"{license_cli.title} CLI." + (f" Sub-CLIS:\n{"\n".join([f"{TAB_STRING}{cli.title}" for cli in sub_clis])}" if sub_clis else "")
+description: str = f"{license_cli.title} CLI." + (
+    f" Sub-CLIS:\n{'\n'.join([f'{TAB_STRING}{cli.title}' for cli in sub_clis])}"
+    if sub_clis
+    else ""
+)
 license_cli.add_command(make_help_cmd(license_cli, description))
 
 MAX_SOURCES: int = 2**32
-CONSTRAIN_PRIORITY_POST_HOOK: Callable[[int], Any] = constrain_number_hook((int,), 1, MAX_SOURCES, exception_message="Lowest priority is 1")
+CONSTRAIN_PRIORITY_POST_HOOK: Callable[[int], Any] = constrain_number_hook(
+    (int,), 1, MAX_SOURCES, exception_message="Lowest priority is 1"
+)
 SOURCE_SPEC_PARAMETER_NAME = "source-spec"
 SOURCE_SPEC_ANNOTATION_PREVIEW = "SourceSpec(source: str | by priority: int)"
 type SourceSpec = int | str
@@ -33,13 +56,13 @@ type SourceSpecAnnotated = Annotated[
     SourceSpec,
     Alias(SOURCE_SPEC_PARAMETER_NAME, private=True),
     AnnotationPreview(SOURCE_SPEC_ANNOTATION_PREVIEW),
-    ParseHooks(post=CONSTRAIN_PRIORITY_POST_HOOK)
+    ParseHooks(post=CONSTRAIN_PRIORITY_POST_HOOK),
 ]
 type OptionalSourceSpecAnnotated = Annotated[
-    Optional[SourceSpec],
+    SourceSpec | None,
     Alias(SOURCE_SPEC_PARAMETER_NAME, private=True),
     AnnotationPreview(SOURCE_SPEC_ANNOTATION_PREVIEW),
-    ParseHooks(post=CONSTRAIN_PRIORITY_POST_HOOK)
+    ParseHooks(post=CONSTRAIN_PRIORITY_POST_HOOK),
 ]
 
 
@@ -47,7 +70,7 @@ type SourcePriority = int
 type SourcePiorityAnnotated = Annotated[
     SourcePriority,
     AnnotationPreview("SourcePriority(int)"),
-    ParseHooks(post=CONSTRAIN_PRIORITY_POST_HOOK)
+    ParseHooks(post=CONSTRAIN_PRIORITY_POST_HOOK),
 ]
 
 
@@ -58,7 +81,9 @@ KVP_DELIMITER: str = "="
 type Substitutions = Annotated[
     Substitution,
     AnnotationPreview(f"Key{KVP_DELIMITER}Value Pairs..."),
-    Description(f"Specify the value of the argument as a key-value pair, ex. {license_cli.kwarg_prefix}substitution MyKey{KVP_DELIMITER}MyValue")
+    Description(
+        f"Specify the value of the argument as a key-value pair, ex. {license_cli.kwarg_prefix}substitution MyKey{KVP_DELIMITER}MyValue"
+    ),
 ]
 
 
@@ -73,7 +98,9 @@ scheme_handlers: dict[str, SchemeHandler] = {
 
 def source_error(source_str: str) -> InvalidSourceError | None:
     if source_str.count("{}") != 1:
-        return InvalidSourceError(source_str, "All sources must have a {} format placeholder.")
+        return InvalidSourceError(
+            source_str, "All sources must have a {} format placeholder."
+        )
 
     parsed: ParseResult = urlparse(source_str)
     if parsed.scheme not in scheme_handlers:
@@ -82,7 +109,9 @@ def source_error(source_str: str) -> InvalidSourceError | None:
     return None
 
 
-def get_source(config: ReptilConfig, source_spec: OptionalSourceSpecAnnotated, temporary: bool) -> str:
+def get_source(
+    config: ReptilConfig, source_spec: OptionalSourceSpecAnnotated, temporary: bool
+) -> str:
     if isinstance(source_spec, int):
         if source_spec > len(config.license_sources):
             raise UserError(f"SourceSpec by priority {source_spec} was out of range")
@@ -97,22 +126,26 @@ def get_source(config: ReptilConfig, source_spec: OptionalSourceSpecAnnotated, t
 
 @license_cli.cmd(
     "source",
-    help="license URI sources. Specify a string to add a source, or int to show source with specified priority. Must use {} where license template names should get placed"
+    help="license URI sources. Specify a string to add a source, or int to show source with specified priority. Must use {} where license template names should get placed",
 )
-def source_cmd(
-    source_spec: OptionalSourceSpecAnnotated = None
-) -> str | None:
+def source_cmd(source_spec: OptionalSourceSpecAnnotated = None) -> str | None:
     config: ReptilConfig = current_config()
     if source_spec is None:
-        return "\n".join([f"{n}:{src}" for n, src in enumerate(config.license_sources, 1)])
+        return "\n".join(
+            [f"{n}:{src}" for n, src in enumerate(config.license_sources, 1)]
+        )
 
     if isinstance(source_spec, int):
         if source_spec > len(config.license_sources):
-            raise CommandArgumentError(f"Source with priority {source_spec} does not exist.")
+            raise CommandArgumentError(
+                f"Source with priority {source_spec} does not exist."
+            )
         return config.license_sources[source_spec - 1]
 
     if source_spec in config.license_sources:
-        raise CommandArgumentError(f"The following source is already configured: {source_spec}")
+        raise CommandArgumentError(
+            f"The following source is already configured: {source_spec}"
+        )
 
     if err := source_error(source_spec):
         raise err from CommandArgumentError("Invalid source spec")
@@ -125,8 +158,7 @@ def source_cmd(
 
 @license_cli.cmd("source-priority", help="Set the priority of a source")
 def source_priorty_cmd(
-    source_spec: SourceSpecAnnotated,
-    priority: SourcePiorityAnnotated
+    source_spec: SourceSpecAnnotated, priority: SourcePiorityAnnotated
 ) -> str | None:
     config: ReptilConfig = current_config()
     source: str = get_source(config, source_spec, False)
@@ -154,10 +186,7 @@ def rm_source_cmd(source_spec: SourceSpecAnnotated) -> None:
     commit(config)
 
 
-def source_formats_with(
-    sources: Optional[list[SourceSpec]],
-    strict: bool
-) -> list[str]:
+def source_formats_with(sources: list[SourceSpec] | None, strict: bool) -> list[str]:
     config: ReptilConfig = current_config()
 
     if strict:
@@ -167,7 +196,7 @@ def source_formats_with(
     else:
         source_formats: list[str] = [
             *[get_source(config, src, True) for src in sources or []],
-            *[get_source(config, src, False) for src in config.license_sources]
+            *[get_source(config, src, False) for src in config.license_sources],
         ]
 
     if not source_formats:
@@ -184,23 +213,29 @@ def source_formats_with(
 
 
 async def fetch(
-    template: str,
-    source: Optional[list[SourceSpec]],
-    strict: bool
+    template: str, source: list[SourceSpec] | None, strict: bool
 ) -> ResolvingState:
     source_formats: list[str] = source_formats_with(source, strict)
     if not source_formats:
         raise CommandArgumentError("No sources for specified domains")
 
     printer: TaskStatusPrinter = TaskStatusPrinter()
-    status_print_recieved: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_GREEN, SET_BOLD_MODE))
-    status_print_fetching: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(SET_BLINKING_MODE))
-    status_print_scr_reset: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(SCR_RESET))
-    status_print_error_print_red: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_RED, SET_BLINKING_MODE))
-    error_print_red: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_RED, SET_BOLD_MODE))
-    error_print_scr_reset: str = printer.ansi_guard(SELECT_CHARACTER_RENDITION.with_args(SCR_RESET))
+    status_print_recieved: str = printer.ansi_guard(
+        SGR(GREEN_DISPLAY, BOLD_OR_INCREASED_INTENSITY)
+    )
+    status_print_fetching: str = printer.ansi_guard(SGR(SLOWLY_BLINKING))
+    status_print_scr_reset: str = printer.ansi_guard(SGR(DEFAULT_RENDITION))
+    status_print_error_print_red: str = printer.ansi_guard(
+        SGR(RED_DISPLAY, SLOWLY_BLINKING)
+    )
+    error_print_red: str = printer.ansi_guard(
+        SGR(RED_DISPLAY, BOLD_OR_INCREASED_INTENSITY)
+    )
+    error_print_scr_reset: str = printer.ansi_guard(SGR(DEFAULT_RENDITION))
 
-    printer.final_print(f"Using sources:\n{'\n'.join(f"{i + 1}:{source}" for i, source in enumerate(source_formats))}")
+    printer.final_print(
+        f"Using sources:\n{'\n'.join(f'{i + 1}:{source}' for i, source in enumerate(source_formats))}"
+    )
 
     def on_step(resolve_step: ResolveStep) -> None:
         if resolve_step.exception_raised:
@@ -223,11 +258,7 @@ async def fetch(
 
         printer.status_print(current_status_string)
 
-    resolver: Resolver = Resolver(
-        source_formats,
-        scheme_handlers,
-        on_step
-    )
+    resolver: Resolver = Resolver(source_formats, scheme_handlers, on_step)
     try:
         resolved_templates: list[ResolvingState] = await resolver.resolve((template,))
     except NameNotFoundError:
@@ -244,9 +275,9 @@ async def identifiers(
     template: str,
     *,
     source: Annotated[
-        Optional[list[SourceSpec]],
+        list[SourceSpec] | None,
         AnnotationPreview(f"{SOURCE_SPEC_ANNOTATION_PREVIEW}..."),
-        DefaultPreview("<configured>")
+        DefaultPreview("<configured>"),
     ] = None,
     strict: bool = False,
 ) -> None:
@@ -261,9 +292,9 @@ async def template(
     /,
     *substitution: Substitutions,
     source: Annotated[
-        Optional[list[SourceSpec]],
+        list[SourceSpec] | None,
         AnnotationPreview(f"{SOURCE_SPEC_ANNOTATION_PREVIEW}..."),
-        DefaultPreview("<configured>")
+        DefaultPreview("<configured>"),
     ] = None,
     strict: bool = False,
 ) -> None:
@@ -271,7 +302,11 @@ async def template(
     resolved_template: string.Template = string.Template(resolving_state.task.result())
     mappings: dict[str, str] = dict(substitution)
     identifiers: list[str] = resolved_template.get_identifiers()
-    if len(mappings) != len(resolved_template.get_identifiers()) or any(mapped not in identifiers for mapped in mappings.keys()):
-        raise CommandArgumentError(f"Invalid substitutions provided. Valid are {", ".join(f"'{ident}'" for ident in identifiers)}")
+    if len(mappings) != len(resolved_template.get_identifiers()) or any(
+        mapped not in identifiers for mapped in mappings
+    ):
+        raise CommandArgumentError(
+            f"Invalid substitutions provided. Valid are {', '.join(f"'{ident}'" for ident in identifiers)}"
+        )
 
     print(resolved_template.substitute(mappings))

@@ -1,18 +1,34 @@
-from typing import Any, cast
-from sys import stderr
 from asyncio import run
 from inspect import iscoroutine
+from sys import stderr
 from traceback import format_exception
+from typing import Any, cast
 
+from npycli import (
+    CLI,
+    Command,
+    CommandArgumentError,
+    CommandParameter,
+    EmptyEntriesError,
+)
+from npycli.ansi.const.sgr import (
+    BOLD_OR_INCREASED_INTENSITY,
+    DEFAULT_RENDITION,
+    RED_DISPLAY,
+    SLOWLY_BLINKING,
+)
+from npycli.ansi.sequence_types import ControlSequence
+from npycli.ansi.sequences import SGR
 from npycli.errors import causes
+
 from reptil.config import TAB_STRING
+
 from .dbg import debugging_mode
-from npycli import CLI, Command, CommandArgumentError, CommandParameter, EmptyEntriesError
-from npycli.ansi import SELECT_CHARACTER_RENDITION, FOREGROUND_RED, SCR_RESET, SET_BLINKING_MODE, SET_BOLD_MODE, ANSIControl
 
-
-ERROR_FATAL_RENDITION: ANSIControl = SELECT_CHARACTER_RENDITION.with_args(FOREGROUND_RED, SET_BLINKING_MODE, SET_BOLD_MODE)
-RESET_RENDITION: ANSIControl = SELECT_CHARACTER_RENDITION.with_args(SCR_RESET)
+ERROR_FATAL_RENDITION: ControlSequence = SGR(
+    RED_DISPLAY, SLOWLY_BLINKING, BOLD_OR_INCREASED_INTENSITY
+)
+RESET_RENDITION: ControlSequence = SGR(DEFAULT_RENDITION)
 
 
 def retvals_handler(cli: CLI, command: Command, retval: Any) -> Any:
@@ -59,7 +75,7 @@ def errors_handler(cli: CLI, command: Command, exception: Exception) -> Any:
             code = 2
         causes_strings.append(
             f"{ERROR_FATAL_RENDITION}"
-            f"{TAB_STRING if i != 0 else ""}{cause.__class__.__name__}:"
+            f"{TAB_STRING if i != 0 else ''}{cause.__class__.__name__}:"
             f"{RESET_RENDITION}"
             f" {cause}"
         )
@@ -71,6 +87,6 @@ def errors_handler(cli: CLI, command: Command, exception: Exception) -> Any:
         RESET_RENDITION,
         error_string,
         sep="",
-        file=stderr
+        file=stderr,
     )
     return code
