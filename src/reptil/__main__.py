@@ -3,6 +3,7 @@ from pathlib import Path
 from sys import argv, exit, stderr
 from typing import Annotated, Any
 
+import npycli
 from npycli import (
     CLI,
     Alias,
@@ -13,6 +14,7 @@ from npycli import (
     DefaultPreview,
     Description,
 )
+from npycli.command import is_sync_cmd
 from npycli.parameters import BypassParse
 
 from reptil.dbg import set_debug
@@ -44,7 +46,8 @@ main_cli: CLI = CLI(title, parsers=parsers)
 
 
 @main_cli.retvals()
-def retvals(command: Command, retval: Any) -> Any:
+def retvals(command: npycli.abc.Command, retval: Any) -> Any:
+    assert is_sync_cmd(command)
     retval = retvals_handler(main_cli, command, retval)
     if retval is not None:
         print(retval)
@@ -52,8 +55,9 @@ def retvals(command: Command, retval: Any) -> Any:
 
 
 @main_cli.errors()
-def errors(command: Command, exception: Exception) -> Any:
-    cli: CLI = (
+def errors(command: npycli.abc.Command, exception: Exception) -> Any:
+    assert is_sync_cmd(command)
+    cli: npycli.abc.CLI = (
         exception.cli if isinstance(exception, CLIError) and exception.cli else main_cli
     )
     command = (
@@ -133,7 +137,7 @@ def main(
         else:
             retval: Any = main_cli.exec(args)
     except CLIError as err:
-        retval = errors_handler(main_cli, Command(lambda: None, (main_cli.title,)), err)
+        retval = errors_handler(main_cli, Command(lambda: None, (),(main_cli.title,)), err)
     except (KeyboardInterrupt, CancelledError) as err:
         print("Operation cancelled by user.", file=stderr)
         retval = 1 if isinstance(err, CancelledError) else 0

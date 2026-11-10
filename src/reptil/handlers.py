@@ -4,6 +4,7 @@ from sys import stderr
 from traceback import format_exception
 from typing import Any, cast
 
+import npycli
 from npycli import (
     CLI,
     Command,
@@ -19,6 +20,7 @@ from npycli.ansi.const.sgr import (
 )
 from npycli.ansi.sequence_types import ControlSequence
 from npycli.ansi.sequences import SGR
+from npycli.command import is_sync_cmd
 from npycli.errors import causes
 
 from reptil.config import TAB_STRING
@@ -31,7 +33,9 @@ ERROR_FATAL_RENDITION: ControlSequence = SGR(
 RESET_RENDITION: ControlSequence = SGR(DEFAULT_RENDITION)
 
 
-def retvals_handler(cli: CLI, command: Command, retval: Any) -> Any:
+def retvals_handler(
+    cli: npycli.abc.CLI, command: npycli.abc.Command, retval: Any
+) -> Any:
     cast(None, cli)
     cast(None, command)
 
@@ -44,6 +48,7 @@ def get_trivial_help_cmd(cli: CLI) -> Command | None:
     if (help_cmd := cli.get_command("help")) is None:
         return None
 
+    assert is_sync_cmd(help_cmd)
     if not help_cmd.parameters:
         return help_cmd
 
@@ -53,11 +58,15 @@ def get_trivial_help_cmd(cli: CLI) -> Command | None:
     return None
 
 
-def errors_handler(cli: CLI, command: Command, exception: Exception) -> Any:
+def errors_handler(
+    cli: npycli.abc.CLI, command: npycli.abc.Command, exception: Exception
+) -> Any:
+    assert isinstance(cli, CLI)
+
     code: int = 1
     if isinstance(exception, EmptyEntriesError):
         if help_cmd := get_trivial_help_cmd(cli):
-            print(help_cmd())
+            print(help_cmd.sync_exec_with(()))
         code = 0
         return code
 

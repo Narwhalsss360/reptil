@@ -1,6 +1,8 @@
 from typing import Annotated, Any, cast
 
+import npycli
 from npycli import CLI, AnnotationPreview, Command, CommandArgumentError, Description
+from npycli.command import is_sync_cmd
 from npycli.parameters import BypassParse
 
 
@@ -34,7 +36,8 @@ def make_cli_coalesce_command(
     from_: CLI, to: CLI, names: tuple[str] | None = None
 ) -> Command:
     assert from_.kwarg_prefix == to.kwarg_prefix
-    help_cmd: Command | None = to.get_command("help")
+    help_cmd: npycli.abc.Command | None = to.get_command("help")
+
     add_sub_cli(from_, to)
 
     def coalesce_with_help(
@@ -48,6 +51,7 @@ def make_cli_coalesce_command(
         help: bool = False,
     ) -> Any:
         assert help_cmd is not None
+        assert is_sync_cmd(help_cmd)
 
         if help:
             if (

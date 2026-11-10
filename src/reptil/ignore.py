@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from enum import StrEnum
-from typing import Annotated, Any, Optional
+from typing import Annotated, Any
 from urllib.parse import ParseResult, urlparse
 
 from npycli import (
@@ -45,15 +45,21 @@ MAX_SOURCES: int = 2**32
 
 ignore_cli: CLI = CLI("ignore", parsers=parsers)
 
-sub_clis: tuple[CLI, ...] = tuple()
+sub_clis: tuple[CLI, ...] = ()
 for sub_cli in sub_clis:
     ignore_cli.add_command(make_cli_coalesce_command(ignore_cli, sub_cli))
 
-description: str = f"{ignore_cli.title} CLI." + (f" Sub-CLIS:\n{"\n".join([f"{TAB_STRING}{cli.title}" for cli in sub_clis])}" if sub_clis else "")
+description: str = f"{ignore_cli.title} CLI." + (
+    f" Sub-CLIS:\n{'\n'.join([f'{TAB_STRING}{cli.title}' for cli in sub_clis])}"
+    if sub_clis
+    else ""
+)
 ignore_cli.add_command(make_help_cmd(ignore_cli, description))
 
 
-CONSTRAIN_PRIORITY_POST_HOOK: Callable[[int], Any] = constrain_number_hook((int,), 1, MAX_SOURCES, exception_message="Lowest priority is 1")
+CONSTRAIN_PRIORITY_POST_HOOK: Callable[[int], Any] = constrain_number_hook(
+    (int,), 1, MAX_SOURCES, exception_message="Lowest priority is 1"
+)
 
 
 SOURCE_SPEC_PARAMETER_NAME = "source-spec"
@@ -63,13 +69,13 @@ type SourceSpecAnnotated = Annotated[
     SourceSpec,
     Alias(SOURCE_SPEC_PARAMETER_NAME, private=True),
     AnnotationPreview(SOURCE_SPEC_ANNOTATION_PREVIEW),
-    ParseHooks(post=CONSTRAIN_PRIORITY_POST_HOOK)
+    ParseHooks(post=CONSTRAIN_PRIORITY_POST_HOOK),
 ]
 type OptionalSourceSpecAnnotated = Annotated[
-    Optional[SourceSpec],
+    SourceSpec | None,
     Alias(SOURCE_SPEC_PARAMETER_NAME, private=True),
     AnnotationPreview(SOURCE_SPEC_ANNOTATION_PREVIEW),
-    ParseHooks(post=CONSTRAIN_PRIORITY_POST_HOOK)
+    ParseHooks(post=CONSTRAIN_PRIORITY_POST_HOOK),
 ]
 
 
@@ -77,7 +83,7 @@ type SourcePriority = int
 type SourcePiorityAnnotated = Annotated[
     SourcePriority,
     AnnotationPreview("SourcePriority(int)"),
-    ParseHooks(post=CONSTRAIN_PRIORITY_POST_HOOK)
+    ParseHooks(post=CONSTRAIN_PRIORITY_POST_HOOK),
 ]
 
 
@@ -93,13 +99,15 @@ ignore_cli.parsers[SourceSpec] = lambda s: int(s) if s.isdigit() else s
 scheme_handlers: dict[str, tuple[SchemeDomain, SchemeHandler]] = {
     "file": (SchemeDomain.Local, create_file_handler()),
     "http": (SchemeDomain.Internet, create_http_handler(["text/plain"])),
-    "https": (SchemeDomain.Internet, create_http_handler(["text/plain"]))
+    "https": (SchemeDomain.Internet, create_http_handler(["text/plain"])),
 }
 
 
 def source_error(source_str: str) -> InvalidSourceError | None:
     if source_str.count("{}") != 1:
-        return InvalidSourceError(source_str, "All sources must have a {} format placeholder.")
+        return InvalidSourceError(
+            source_str, "All sources must have a {} format placeholder."
+        )
 
     parsed: ParseResult = urlparse(source_str)
     if parsed.scheme not in scheme_handlers:
@@ -108,7 +116,9 @@ def source_error(source_str: str) -> InvalidSourceError | None:
     return None
 
 
-def get_source(config: ReptilConfig, source_spec: OptionalSourceSpecAnnotated, temporary: bool) -> str:
+def get_source(
+    config: ReptilConfig, source_spec: OptionalSourceSpecAnnotated, temporary: bool
+) -> str:
     if isinstance(source_spec, int):
         if source_spec > len(config.ignore_sources):
             raise UserError(f"SourceSpec by priority {source_spec} was out of range")
@@ -129,23 +139,32 @@ def domain_of(source: str) -> SchemeDomain:
 
 @ignore_cli.cmd(
     "source",
-    help="ignore URI sources. Specify a string to add a source, or int to show source with specified priority. Must use {} where ignore template names should get placed"
+    help="ignore URI sources. Specify a string to add a source, or int to show source with specified priority. Must use {} where ignore template names should get placed",
 )
 def source_cmd(
     source_spec: OptionalSourceSpecAnnotated = None,
-    domains: Annotated[bool, Description("Show domain(s)")] = False
+    domains: Annotated[bool, Description("Show domain(s)")] = False,
 ) -> str | None:
     config: ReptilConfig = current_config()
     if source_spec is None:
-        return "\n".join([f"{n}{(f"@{domain_of(src)}" if domains else "")}:{src}" for n, src in enumerate(config.ignore_sources, 1)])
+        return "\n".join(
+            [
+                f"{n}{(f'@{domain_of(src)}' if domains else '')}:{src}"
+                for n, src in enumerate(config.ignore_sources, 1)
+            ]
+        )
 
     if isinstance(source_spec, int):
         if source_spec > len(config.ignore_sources):
-            raise CommandArgumentError(f"Source with priority {source_spec} does not exist.")
+            raise CommandArgumentError(
+                f"Source with priority {source_spec} does not exist."
+            )
         return config.ignore_sources[source_spec - 1]
 
     if source_spec in config.ignore_sources:
-        raise CommandArgumentError(f"The following source is already configured: {source_spec}")
+        raise CommandArgumentError(
+            f"The following source is already configured: {source_spec}"
+        )
 
     if err := source_error(source_spec):
         raise err from CommandArgumentError("Invalid source spec")
@@ -158,8 +177,7 @@ def source_cmd(
 
 @ignore_cli.cmd("source-priority", help="Set the priority of a source")
 def source_priorty_cmd(
-    source_spec: SourceSpecAnnotated,
-    priority: SourcePiorityAnnotated
+    source_spec: SourceSpecAnnotated, priority: SourcePiorityAnnotated
 ) -> str | None:
     config: ReptilConfig = current_config()
     source: str = get_source(config, source_spec, False)
@@ -188,9 +206,7 @@ def rm_source_cmd(source_spec: SourceSpecAnnotated) -> None:
 
 
 def source_formats_with(
-    sources: Optional[list[SourceSpec]],
-    strict: bool,
-    domains: list[SchemeDomain]
+    sources: list[SourceSpec] | None, strict: bool, domains: list[SchemeDomain]
 ) -> list[str]:
     config: ReptilConfig = current_config()
 
@@ -201,7 +217,7 @@ def source_formats_with(
     else:
         source_formats: list[str] = [
             *[get_source(config, src, True) for src in sources or []],
-            *[get_source(config, src, False) for src in config.ignore_sources]
+            *[get_source(config, src, False) for src in config.ignore_sources],
         ]
 
     if not source_formats:
@@ -220,22 +236,27 @@ def source_formats_with(
 
 
 def template_command_verify_arguments(
-    *templates: str,
-    domain: Optional[list[SchemeDomain]],
-    header: str,
-    footer: str
+    *templates: str, domain: list[SchemeDomain] | None, header: str, footer: str
 ) -> None:
     domain = domain or [d for d in SchemeDomain]
 
     if header.count("{}") != 1:
-        raise CommandArgumentError("'header' must contain one '{}' for the template name")
+        raise CommandArgumentError(
+            "'header' must contain one '{}' for the template name"
+        )
     if not all(line.startswith("#") for line in header.splitlines()):
-        raise CommandArgumentError("'header' lines must start with '#' since they should be comments.")
+        raise CommandArgumentError(
+            "'header' lines must start with '#' since they should be comments."
+        )
 
     if footer.count("{}") != 1:
-        raise CommandArgumentError("'footer' must contain one '{}' for the template name")
+        raise CommandArgumentError(
+            "'footer' must contain one '{}' for the template name"
+        )
     if not all(line.startswith("#") for line in footer.splitlines()):
-        raise CommandArgumentError("'footer' lines must start with '#' since they should be comments.")
+        raise CommandArgumentError(
+            "'footer' lines must start with '#' since they should be comments."
+        )
 
     if not templates:
         raise CommandArgumentError("Must enter at least one template")
@@ -243,56 +264,66 @@ def template_command_verify_arguments(
     for template in templates:
         if not template:
             raise CommandArgumentError("Must not have empty template name")
-        if scheme := urlparse(template).scheme:
-            if scheme_handlers[scheme][0] not in domain:
-                raise InvalidSourceError(template, f"scheme {scheme} not within specified domains")
+        if (scheme := urlparse(template).scheme) and scheme_handlers[scheme][
+            0
+        ] not in domain:
+            raise InvalidSourceError(
+                template, f"scheme {scheme} not within specified domains"
+            )
 
 
 @ignore_cli.cmd(help="Create templates")
 async def template(
     *templates: str,
     source: Annotated[
-        Optional[list[SourceSpec]],
+        list[SourceSpec] | None,
         AnnotationPreview(f"{SOURCE_SPEC_ANNOTATION_PREVIEW}..."),
-        DefaultPreview("<configured>")
+        DefaultPreview("<configured>"),
     ] = None,
     strict: Annotated[
         bool,
-        Description("Whether to strictly use sources listed along with this command (False -> exented configured).")
+        Description(
+            "Whether to strictly use sources listed along with this command (False -> exented configured)."
+        ),
     ] = False,
     domain: Annotated[
-        Optional[list[SchemeDomain]],
+        list[SchemeDomain] | None,
         AnnotationPreview("SchemeDomain..."),
-        DefaultPreview("*")
+        DefaultPreview("*"),
     ] = None,
-    separator: Annotated[
-        str,
-        Description("The separator between templates")
-    ] = "\n",
+    separator: Annotated[str, Description("The separator between templates")] = "\n",
     header: Annotated[
-        str,
-        Description("The header for the template. Use {} for the template name")
+        str, Description("The header for the template. Use {} for the template name")
     ] = "# > {}",
     footer: Annotated[
-        str,
-        Description("The footer for the template. Use {} for the template name")
-    ] = "# < {}"
+        str, Description("The footer for the template. Use {} for the template name")
+    ] = "# < {}",
 ):
     domain = domain or [d for d in SchemeDomain]
-    template_command_verify_arguments(*templates, domain=domain, header=header, footer=footer)
+    template_command_verify_arguments(
+        *templates, domain=domain, header=header, footer=footer
+    )
     source_formats: list[str] = source_formats_with(source, strict, domain)
     if not source_formats:
         raise CommandArgumentError("No sources for specified domains")
 
     printer: TaskStatusPrinter = TaskStatusPrinter()
-    status_print_recieved: str = printer.ansi_guard(SGR(GREEN_DISPLAY, BOLD_OR_INCREASED_INTENSITY))
+    status_print_recieved: str = printer.ansi_guard(
+        SGR(GREEN_DISPLAY, BOLD_OR_INCREASED_INTENSITY)
+    )
     status_print_fetching: str = printer.ansi_guard(SGR(SLOWLY_BLINKING))
     status_print_scr_reset: str = printer.ansi_guard(SGR(DEFAULT_RENDITION))
-    status_print_error_print_red: str = printer.ansi_guard(SGR(RED_DISPLAY, SLOWLY_BLINKING))
-    error_print_red: str = printer.ansi_guard(SGR(RED_DISPLAY, BOLD_OR_INCREASED_INTENSITY))
+    status_print_error_print_red: str = printer.ansi_guard(
+        SGR(RED_DISPLAY, SLOWLY_BLINKING)
+    )
+    error_print_red: str = printer.ansi_guard(
+        SGR(RED_DISPLAY, BOLD_OR_INCREASED_INTENSITY)
+    )
     error_print_scr_reset: str = printer.ansi_guard(SGR(DEFAULT_RENDITION))
 
-    printer.final_print(f"Using sources:\n{'\n'.join(f"{i + 1}:{source}" for i, source in enumerate(source_formats))}")
+    printer.final_print(
+        f"Using sources:\n{'\n'.join(f'{i + 1}:{source}' for i, source in enumerate(source_formats))}"
+    )
 
     def on_step(resolve_step: ResolveStep) -> None:
         if resolve_step.exception_raised:
@@ -318,7 +349,7 @@ async def template(
     resolver: Resolver = Resolver(
         source_formats,
         {scheme: handler for scheme, (_, handler) in scheme_handlers.items()},
-        on_step
+        on_step,
     )
     try:
         resolved_templates: list[ResolvingState] = await resolver.resolve(templates)
@@ -332,4 +363,4 @@ async def template(
         f"{(f'{header.format(resolved.name)}\n' if header else '')}{resolved.task.result()}{(f'{footer.format(resolved.name)}\n' if footer else '')}"
         for resolved in resolved_templates
     )
-    print(built, end=("" if built.endswith('\n') else '\n'), flush=True)
+    print(built, end=("" if built.endswith("\n") else "\n"), flush=True)

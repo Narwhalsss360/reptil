@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from dataclasses import fields
 from inspect import getmembers
-from typing import TYPE_CHECKING, Annotated, Any, Optional
+from typing import TYPE_CHECKING, Annotated, Any
 
+import npycli
 from npycli import CLI, Alias
 from npycli.command import Command
-from npycli.kwarg_aliasing import alias_kwargs
 from npycli.parameters import CommandParameter
 
 from reptil.config import TAB_STRING
@@ -35,7 +35,7 @@ def get_fields_and_properties(obj: DataclassInstance) -> dict[str, Any]:
     }
 
 
-def cmd_basic_help_with_help_text(cmd: Command) -> str:
+def cmd_basic_help_with_help_text(cmd: npycli.abc.Command) -> str:
     if cmd.help is None:
         return cmd.basic_command_help()
 
@@ -50,9 +50,6 @@ def parameter_basic_help_with_description(parameter: CommandParameter) -> str:
 
 
 def make_help_cmd(cli: CLI, cli_description: str) -> Command:
-    @alias_kwargs(
-        {"command_name": ("command-name",), "parameter_name": ("parameter-name",)}
-    )
     def help_cmd(
         command_name: Annotated[str | None, Alias("command-name", private=True)] = None,
         parameter_name: Annotated[
@@ -66,7 +63,7 @@ def make_help_cmd(cli: CLI, cli_description: str) -> Command:
 
         if extended:
             command_help, parameter_help = (
-                Command.extended_command_help,
+                npycli.abc.Command.extended_command_help,
                 CommandParameter.extended_parameter_help,
             )
         else:
