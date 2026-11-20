@@ -28,7 +28,7 @@ from .console import TaskStatusPrinter
 from .errors import ConfigurationError, UserError
 from .help_cmd import make_help_cmd
 from .parse_hooks import constrain_number_hook
-from .parsers import parsers
+from .parsers import PARSER
 from .resolver import (
     InvalidSourceError,
     NameNotFoundError,
@@ -43,7 +43,7 @@ from .resolver import (
 MAX_SOURCES: int = 2**32
 
 
-ignore_cli: CLI = CLI("ignore", parsers=parsers)
+ignore_cli: CLI = CLI("ignore", parser=PARSER)
 
 sub_clis: tuple[CLI, ...] = ()
 for sub_cli in sub_clis:
@@ -92,8 +92,8 @@ class SchemeDomain(StrEnum):
     Internet = "internet"
 
 
-ignore_cli.parsers[SchemeDomain] = create_enum_parser(SchemeDomain)
-ignore_cli.parsers[SourceSpec] = lambda s: int(s) if s.isdigit() else s
+ignore_cli.parser.parsers[SchemeDomain] = create_enum_parser(SchemeDomain)
+ignore_cli.parser.parsers[SourceSpec] = lambda s: int(s) if s.isdigit() else s
 
 
 scheme_handlers: dict[str, tuple[SchemeDomain, SchemeHandler]] = {

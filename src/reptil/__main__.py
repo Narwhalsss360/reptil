@@ -32,7 +32,7 @@ from .handlers import errors_handler, retvals_handler
 from .help_cmd import make_help_cmd
 from .ignore import ignore_cli
 from .license import license_cli
-from .parsers import bool_parser, parsers
+from .parsers import PARSER, bool_parser
 
 if argv:
     if Path(argv[0]).name.endswith(".py"):
@@ -42,7 +42,7 @@ if argv:
 else:
     title = "reptil"
 
-main_cli: CLI = CLI(title, parsers=parsers)
+main_cli: CLI = CLI(title, parser=PARSER)
 
 
 @main_cli.retvals()
@@ -56,7 +56,6 @@ def retvals(command: npycli.abc.Command, retval: Any) -> Any:
 
 @main_cli.errors()
 def errors(command: npycli.abc.Command, exception: Exception) -> Any:
-    assert is_sync_cmd(command)
     cli: npycli.abc.CLI = (
         exception.cli if isinstance(exception, CLIError) and exception.cli else main_cli
     )
@@ -147,7 +146,7 @@ def main(
     return 0
 
 
-main_cmd: Command = Command.create(main, kwarg_prefix=main_cli.kwarg_prefix)
+main_cmd: Command = Command.create(main).with_default_parser(main_cli.parser)
 sub_clis: tuple[CLI, ...] = ignore_cli, license_cli
 description: str = (
     f"{main_cli.title} CLI.\n"
@@ -164,7 +163,7 @@ for sub_cli in sub_clis:
 
 def entry() -> None:
     try:
-        exit(main_cmd.exec_with(argv[1:], main_cli.parsers))
+        exit(main_cmd.exec_with(argv[1:]))
     except CommandArgumentError as e:
         exit(errors_handler(main_cli, main_cmd, e))
 

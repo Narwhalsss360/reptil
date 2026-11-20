@@ -120,7 +120,6 @@ def make_help_cmd(cli: CLI, cli_description: str) -> Command:
             "<:    >: Parameter type\n"
             "<: =  >: Default value\n"
             "[     ]: Boolean flag (keyword only, no value needed)\n"
-            f"Keyword prefix: {cli.kwarg_prefix}"
+            f"Keyword prefix: {cli.parser.keyword_prefix}"
         ),
-        kwarg_prefix=cli.kwarg_prefix,
-    )
+    ).with_default_parser(cli.parser)

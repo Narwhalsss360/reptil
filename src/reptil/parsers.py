@@ -1,8 +1,7 @@
 from collections.abc import Callable
-from typing import Any
 
 from npycli import ParsingError
-from npycli.parameters import CommandParameterType
+from npycli.parsing import CommandParameterParser
 
 TRUTHY: tuple[str, ...] = (
     "y",
@@ -66,4 +65,4 @@ def create_kvp_parser[ValueType](
     return parser
 
 
-parsers: dict[CommandParameterType, Callable[[str], Any]] = {bool: bool_parser}
+PARSER: CommandParameterParser = CommandParameterParser(parsers={bool: bool_parser})

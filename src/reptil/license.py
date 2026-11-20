@@ -21,7 +21,7 @@ from .console import TaskStatusPrinter
 from .errors import ConfigurationError, UserError
 from .help_cmd import make_help_cmd
 from .parse_hooks import constrain_number_hook
-from .parsers import KVP, create_kvp_parser, parsers
+from .parsers import KVP, PARSER, create_kvp_parser
 from .resolver import (
     InvalidSourceError,
     NameNotFoundError,
@@ -32,7 +32,7 @@ from .resolver import (
     create_file_handler,
 )
 
-license_cli: CLI = CLI("license", parsers=parsers)
+license_cli: CLI = CLI("license", parser=PARSER)
 
 sub_clis: tuple[CLI, ...] = ()
 for sub_cli in sub_clis:
@@ -82,13 +82,13 @@ type Substitutions = Annotated[
     Substitution,
     AnnotationPreview(f"Key{KVP_DELIMITER}Value Pairs..."),
     Description(
-        f"Specify the value of the argument as a key-value pair, ex. {license_cli.kwarg_prefix}substitution MyKey{KVP_DELIMITER}MyValue"
+        f"Specify the value of the argument as a key-value pair, ex. {license_cli.parser.keyword_prefix}substitution MyKey{KVP_DELIMITER}MyValue"
     ),
 ]
 
 
-license_cli.parsers[SourceSpec] = lambda s: int(s) if s.isdigit() else s
-license_cli.parsers[Substitution] = create_kvp_parser(str, KVP_DELIMITER)
+license_cli.parser.parsers[SourceSpec] = lambda s: int(s) if s.isdigit() else s
+license_cli.parser.parsers[Substitution] = create_kvp_parser(str, KVP_DELIMITER)
 
 
 scheme_handlers: dict[str, SchemeHandler] = {
